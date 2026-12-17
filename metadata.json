@@ -1,0 +1,8 @@
+{
+  "name": "Remix Forma 3D",
+  "description": "Interactive 3D chapter explainer for exploring complex scientific, engineering, and conceptual topics through spatial models and guided beats.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,1337 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CBSE Class 12 Humanities · 3D Interactive Explainer</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0d121f;
+      --panel-strong: #0a0f1c;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+    #app { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; }
+
+    /* Solid Top Header (outside 3D stage) */
+    .topbar {
+      flex-shrink: 0; z-index: 22;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .topbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .brand { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+    .subject-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+    .tab-btn {
+      border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); color: var(--muted);
+      padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .tab-btn.active { color: #070b14; background: var(--accent); border-color: var(--accent); }
+
+    /* Main Split Workspace: Left Chapter Sidebar + Right Column (3D Stage above, Written Explanation below) */
+    .workspace { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+    .sidebar {
+      width: 268px; flex-shrink: 0;
+      background: var(--panel); border-right: 1px solid var(--border);
+      padding: 12px; overflow-y: auto; z-index: 25;
+      transition: margin-left 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
+    }
+    .sidebar.collapsed { margin-left: -268px; opacity: 0; pointer-events: none; }
+    .sidebar-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 10px; font-size: 11px; font-weight: 700; color: var(--muted);
+      letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .ch-btn {
+      width: 100%; text-align: left; border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.03); color: #e2e8f0;
+      padding: 9px 10px; border-radius: 9px; margin-bottom: 6px;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .ch-btn:hover { border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); }
+    .ch-btn.active { border-color: var(--accent); background: rgba(255,255,255,0.08); }
+    .ch-code { font-family: ui-monospace, monospace; font-size: 10px; color: var(--accent); font-weight: 700; }
+    .ch-title { font-size: 12.5px; font-weight: 600; margin-top: 2px; line-height: 1.3; }
+
+    /* Center Column: Pure Unobstructed 3D Stage on Top + Written Explanation Below */
+    .stage-column { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+    #stage { position: relative; flex: 1; min-height: 230px; overflow: hidden; background: var(--bg); }
+
+    /* Written Explanation & Narration Dock Strictly Below the 3D Model */
+    .below-panel {
+      flex-shrink: 0; max-height: 46%; overflow-y: auto;
+      background: var(--panel-strong); border-top: 1px solid var(--border);
+      padding: 12px 16px;
+    }
+    .below-top {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 10px;
+    }
+    .steps-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .step-btn {
+      border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03);
+      color: #cbd5e1; padding: 5px 10px; border-radius: 8px;
+      font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; white-space: nowrap;
+    }
+    .step-btn.active { border-color: var(--accent); background: rgba(255,255,255,0.12); color: #fff; }
+    .below-grid {
+      display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; align-items: start;
+    }
+    .explain-box {
+      background: rgba(15, 22, 38, 0.72); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .caption-box {
+      padding: 9px 11px; border-radius: 8px; background: #070b14;
+      border: 1px solid rgba(255,255,255,0.08); margin-bottom: 8px;
+      min-height: 48px; font-size: 12.5px; line-height: 1.55; color: #e2e8f0;
+    }
+    .caption-word { padding: 1px 2px; border-radius: 3px; transition: background 0.12s, color 0.12s; }
+    .caption-word.active { background: var(--accent); color: #070b14; font-weight: 700; }
+    .caption-word.spoken { color: #f8fafc; }
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+    .btn-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .ctrl-btn {
+      border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06);
+      color: #f1f5f9; padding: 5px 10px; border-radius: 8px;
+      font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .ctrl-btn:hover { border-color: rgba(255,255,255,0.3); }
+    .ctrl-btn.primary { background: var(--accent); border-color: var(--accent); color: #070b14; }
+    .ctrl-btn.toggled { border-color: var(--accent); color: var(--accent); }
+    select.voice-select {
+      max-width: 185px; background: #070b14; color: #e2e8f0;
+      border: 1px solid rgba(255,255,255,0.15); border-radius: 8px;
+      padding: 5px 8px; font-size: 11px; cursor: pointer;
+    }
+    .icon-btn {
+      border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #cbd5e1;
+      padding: 5px 9px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .exam-kicker { font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--accent); font-weight: 700; }
+    .exam-title { font-size: 14px; font-weight: 700; margin-top: 2px; color: #fff; line-height: 1.3; }
+    .exam-list { list-style: none; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .exam-item {
+      padding: 7px 9px; border-radius: 8px;
+      background: #070b14; border: 1px solid rgba(255,255,255,0.08);
+      font-size: 12px; line-height: 1.45; color: #cbd5e1;
+    }
+    .exam-item strong { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-bottom: 2px; }
+
+    @media (max-width: 900px) {
+      .below-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 820px) {
+      .topbar { padding: 6px 8px; gap: 5px; }
+      .brand { font-size: 11.5px; }
+      .tab-btn { padding: 4px 7px; font-size: 10.5px; }
+      .ctrl-btn { padding: 4px 8px; font-size: 10.5px; }
+      .sidebar {
+        position: absolute; top: 0; bottom: 0; left: 0; width: 260px; max-width: 84vw;
+        box-shadow: 12px 0 30px rgba(0,0,0,0.65); margin-left: 0;
+      }
+      .sidebar.collapsed { transform: translateX(-105%); margin-left: 0; }
+      #stage { flex: 1; min-height: 220px; }
+      .below-panel { max-height: 48%; padding: 8px 10px; }
+      .speed-label { display: none; }
+      select.voice-select { max-width: 120px; padding: 4px 6px; font-size: 10.5px; }
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="topbar-group">
+      <button id="toggle-chapters" type="button" class="icon-btn" title="Toggle Chapters">Chapters</button>
+      <span class="brand">CBSE 12 Humanities · 3D Studio</span>
+      <nav id="subject-tabs" class="subject-tabs" aria-label="Subjects"></nav>
+    </div>
+    <div class="topbar-group">
+      <button id="explore-btn" type="button" class="ctrl-btn">Explore Mode: OFF</button>
+      <button id="reset-cam-btn" type="button" class="ctrl-btn">Reset View</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside id="sidebar" class="sidebar" aria-label="Chapters">
+      <div class="sidebar-head">
+        <span id="sidebar-subject-label">History</span>
+        <button id="close-sidebar" type="button" class="icon-btn">Hide</button>
+      </div>
+      <div id="chapter-list"></div>
+    </aside>
+
+    <div class="stage-column">
+      <!-- Pure, Unobstructed 3D Model Canvas -->
+      <div id="stage" data-testid="single-html-stage" aria-label="Interactive 3D Model"></div>
+
+      <!-- Written Explanation, Key Points & Audio Narration Strictly Below the 3D Model -->
+      <section id="below-panel" class="below-panel" aria-label="Written Explanation Below 3D Model">
+        <div class="below-top">
+          <div id="steps-row" class="steps-row"></div>
+        </div>
+
+        <div class="below-grid">
+          <div class="explain-box">
+            <div class="exam-kicker" style="margin-bottom:6px;">SYNCHRONIZED EXPLANATION &amp; NARRATION</div>
+            <div id="caption-box" class="caption-box" aria-live="polite">Select Play to begin synchronized narration.</div>
+            <div class="controls-row">
+              <div class="btn-group">
+                <button id="play-btn" type="button" class="ctrl-btn primary">Play</button>
+                <button id="replay-btn" type="button" class="ctrl-btn">Replay</button>
+                <button id="mute-btn" type="button" class="ctrl-btn">Mute: OFF</button>
+              </div>
+              <div class="btn-group">
+                <span class="speed-label" style="font-size:11px;color:#94a3b8;">Speed:</span>
+                <button type="button" class="ctrl-btn speed-btn" data-speed="0.75">0.75x</button>
+                <button type="button" class="ctrl-btn speed-btn toggled" data-speed="1">1x</button>
+                <button type="button" class="ctrl-btn speed-btn" data-speed="1.25">1.25x</button>
+                <button type="button" class="ctrl-btn speed-btn" data-speed="1.5">1.5x</button>
+                <select id="voice-select" class="voice-select" aria-label="Voice Selector"></select>
+              </div>
+            </div>
+          </div>
+
+          <div id="exam-card" class="explain-box" aria-label="Written Exam Key Points">
+            <div id="exam-kicker" class="exam-kicker">SUB-TOPIC 1</div>
+            <h2 id="exam-title" class="exam-title">Great Bath &amp; Citadel</h2>
+            <ul id="exam-list" class="exam-list"></ul>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const SUBJECTS = [
+  { id: 'history', name: 'History', accent: '#f59e0b' },
+  { id: 'polsci', name: 'Political Science', accent: '#06b6d4' },
+  { id: 'geography', name: 'Geography', accent: '#10b981' },
+  { id: 'english', name: 'English Elective', accent: '#a78bfa' },
+];
+
+const CHAPTERS = [
+  {
+    id: 'harappa', subject: 'history', code: 'Theme 01', title: 'Bricks, Beads & Bones (Harappan Grid)',
+    sceneType: 'harappa', accent: '#f59e0b', overviewCam: { pos: [7.6, 6.2, 9.2], target: [0, 0.7, 0] },
+    steps: [
+      { id: 'citadel', label: '1. Raised Citadel', pos: [-2.3, 1.5, -1.2], camPos: [-4.8, 3.6, 3.8], camTarget: [-2.2, 1.0, -0.5],
+        narration: 'In Mohenjodaro, the smaller western Citadel stood on an elevated mud-brick platform fortified by walls. It housed monumental public architecture such as the Great Bath and massive brick-and-timber warehouses.',
+        keyFact: 'Citadel occupied a smaller area (~12 hectares) yet stood higher than the Lower Town on baked mud-brick platforms.',
+        keyword: 'Citadel · Mud-Brick Platform · 1:2:4 Brick Ratio',
+        takeaway: 'Urban height symbolized centralized civic control over ritual and surplus grain.' },
+      { id: 'bath', label: '2. Great Bath', pos: [-2.1, 1.55, 0.8], camPos: [-3.3, 3.1, 4.4], camTarget: [-2.1, 1.2, 0.8],
+        narration: 'The Great Bath was a large rectangular tank sunk in a courtyard, waterproofed with gypsum mortar and bricks set on edge. Flights of steps descended from north and south, surrounded by corridors and eight small bathrooms.',
+        keyFact: 'Watertight construction used finely fitted gypsum mortar and a bitumen seal to hold water for ritual bathing.',
+        keyword: 'Gypsum Mortar · Stepped Tank · Ritual Purification',
+        takeaway: 'Marshall and archaeologists interpret the Great Bath as evidence of elite ritual ceremonies.' },
+      { id: 'lowertown', label: '3. Lower Town Grid', pos: [2.2, 1.05, 0.0], camPos: [5.5, 3.7, 4.6], camTarget: [2.0, 0.6, 0.0],
+        narration: 'The eastern Lower Town featured residential courtyard houses arranged along streets intersecting at exact ninety-degree right angles. Every house had a brick-paved bathroom connected directly through wall pipes to street drains.',
+        keyFact: 'Privacy was maintained by blank exterior walls, offset entrances blocking direct courtyard views, and private brick wells.',
+        keyword: '90-Degree Grid · Courtyard Privacy · Mohenjodaro (~700 wells)',
+        takeaway: 'Standardized residential planning proves town layouts were designed before individual houses were built.' },
+      { id: 'drains', label: '4. Covered Drainage', pos: [0.6, 0.55, 2.2], camPos: [0.8, 2.6, 5.4], camTarget: [0.6, 0.35, 1.9],
+        narration: 'Harappan cities possessed the ancient world’s most advanced covered drainage network, laid down before building houses. Removable limestone or brick slabs allowed regular inspection and cleaning of silt traps along main avenues.',
+        keyFact: 'Main street channels used burnt brick bound with lime-gypsum mortar and featured sump pits to trap solid waste.',
+        keyword: 'Covered Street Drains · Sump Pits · Civic Sanitation',
+        takeaway: 'Pre-planned drainage demonstrates strict municipal hygiene across both Citadel and Lower Town.' },
+    ],
+  },
+  {
+    id: 'colonial', subject: 'history', code: 'Theme 09', title: 'Colonialism & the Countryside',
+    sceneType: 'colonial', accent: '#f59e0b', overviewCam: { pos: [7.6, 5.0, 7.6], target: [0, 0.8, 0] },
+    steps: [
+      { id: 'eic', label: '1. Permanent Settlement', pos: [0.0, 2.1, -2.5], camPos: [2.8, 3.8, 1.8], camTarget: [0, 1.3, -2.4],
+        narration: 'Lord Cornwallis introduced the Permanent Settlement in Bengal in 1793, fixing revenue demand permanently with East India Company collectors. Under the strict Sunset Law, any zamindar who failed to pay before sunset had his estate auctioned.',
+        keyFact: 'Fixed Company revenue at high rates triggered widespread estate auctions in Burdwan (1797) and across Bengal.',
+        keyword: 'Permanent Settlement (1793) · Sunset Law · Lord Cornwallis',
+        takeaway: 'Rigid colonial timelines turned zamindars into insecure tax intermediaries rather than improving landlords.' },
+      { id: 'zamindar', label: '2. Zamindar Estate', pos: [-2.4, 1.3, 0.8], camPos: [-4.6, 3.2, 4.0], camTarget: [-2.4, 0.9, 0.8],
+        narration: 'To protect their hereditary estates from Company auctions, zamindars used clever survival tactics like benami transfers to female kin and deliberately delaying arrears. When outsiders bought auctioned estates, lathiyals often drove them out.',
+        keyFact: 'Raja of Burdwan transferred lands to his mother Maharani, keeping 95% of auctioned estates effectively under family control.',
+        keyword: 'Benami Purchases · Lathiyals · Fifth Report (1813)',
+        takeaway: 'Zamindars survived auction pressure through legal fiction, kinship transfers, and local muscle.' },
+      { id: 'jotedar', label: '3. Jotedar Power', pos: [2.4, 1.25, 1.1], camPos: [4.8, 3.1, 4.2], camTarget: [2.4, 0.7, 1.0],
+        narration: 'In North Bengal’s Dinajpur district, rich peasants called Jotedars controlled thousands of acres, local moneylending, and grain trade. Living directly in villages, they mobilized sharecroppers to withhold rent from distant zamindars.',
+        keyFact: 'Jotedars commanded local adhiyars and bargadars (sharecroppers), making them far stronger on the ground than urban zamindars.',
+        keyword: 'Jotedars · Adhiyars / Bargadars · Dinajpur',
+        takeaway: 'Colonial agrarian stress actually shifted real village authority from absentee zamindars to local jotedars.' },
+    ],
+  },
+  {
+    id: 'revolt1857', subject: 'history', code: 'Theme 10', title: 'Rebels and the Raj (1857 Revolt)',
+    sceneType: 'revolt1857', accent: '#f59e0b', overviewCam: { pos: [0.4, 6.4, 6.8], target: [0, 0.4, 0] },
+    steps: [
+      { id: 'meerut-delhi', label: '1. Meerut to Delhi', pos: [-1.7, 1.25, -1.25], camPos: [-3.2, 3.2, 2.2], camTarget: [-1.6, 0.6, -1.2],
+        narration: 'On 10 May 1857, sepoys in Meerut mutinied over Enfield rifle cartridges greased with cow and pig fat, and marched overnight to Delhi. Reaching the Red Fort on 11 May, they proclaimed reluctant Emperor Bahadur Shah Zafar as their leader.',
+        keyFact: 'Co-opting Mughal Emperor Bahadur Shah Zafar gave scattered mutinies nationwide political legitimacy.',
+        keyword: '10 May 1857 · Meerut & Delhi · Bahadur Shah Zafar',
+        takeaway: 'Sepoys transformed a barracks mutiny into a sovereign political challenge against British rule.' },
+      { id: 'kanpur-lucknow', label: '2. Kanpur & Lucknow', pos: [1.1, 1.3, -0.45], camPos: [3.0, 3.2, 2.8], camTarget: [1.0, 0.6, -0.4],
+        narration: 'Awadh became the epicentre of popular rebellion after Lord Dalhousie annexed it in 1856, calling it a cherry that will drop into our mouth one day. Begum Hazrat Mahal and Birjis Qadr led Lucknow while Nana Sahib commanded Kanpur.',
+        keyFact: 'Summary Revenue Settlement of 1856 dispossessed taluqdars and hurt over 75,000 sepoys recruited from Awadh.',
+        keyword: 'Awadh Annexation (1856) · Begum Hazrat Mahal · Nana Sahib',
+        takeaway: 'In Awadh, taluqdars, peasants, and sepoys united in a sweeping popular resistance.' },
+      { id: 'jhansi-shahmal', label: '3. Jhansi & Azamgarh', pos: [-0.4, 1.25, 1.55], camPos: [-1.8, 3.0, 4.4], camTarget: [-0.4, 0.5, 1.4],
+        narration: 'Rani Lakshmi Bai fought fiercely in Jhansi against Dalhousie’s Doctrine of Lapse alongside Tatya Tope, while Maulvi Ahmadullah Shah and Shah Mal mobilized peasants. The August 1857 Azamgarh Proclamation appealed to Hindus and Muslims jointly.',
+        keyFact: 'Ishtahars (proclamations) invoked shared Mughal-era heritage and rejected British divide-and-rule.',
+        keyword: 'Rani Lakshmi Bai · Doctrine of Lapse · Azamgarh Proclamation',
+        takeaway: 'Rebel proclamations forged extraordinary Hindu-Muslim unity across soldiers and rural folk.' },
+    ],
+  },
+  {
+    id: 'un-organs', subject: 'polsci', code: 'Pol. Sci · Ch 4', title: 'International Organisations (UN Organs)',
+    sceneType: 'un', accent: '#06b6d4', overviewCam: { pos: [7.0, 4.8, 7.2], target: [0, 1.2, 0] },
+    steps: [
+      { id: 'unsc', label: '1. Security Council (P5)', pos: [0, 2.55, 0], camPos: [3.8, 3.4, 4.0], camTarget: [0, 1.8, 0],
+        narration: 'The UN Security Council comprises 15 members: 5 permanent members—USA, UK, France, Russia, and China—each holding decisive Veto Power, plus 10 rotating non-permanent members. Under the 1945 UN Charter, it holds primary responsibility for global peace.',
+        keyFact: 'Any single negative vote (Veto) by a P5 member blocks a substantive Security Council resolution.',
+        keyword: 'UNSC · P5 Veto Power · 15 Members (1945)',
+        takeaway: 'Critics seek UNSC expansion because post-1945 global power centres like India lack permanent seats.' },
+      { id: 'ga-sec', label: '2. General Assembly & Secretariat', pos: [-2.4, 1.55, 0.6], camPos: [-4.8, 3.0, 3.6], camTarget: [-2.2, 1.0, 0.6],
+        narration: 'The UN General Assembly acts as a universal world parliament where all 193 member states enjoy one equal vote. Meanwhile, the Secretariat runs daily administrative diplomacy headed by the Secretary-General.',
+        keyFact: 'General Assembly resolutions are non-binding recommendations, unlike binding Chapter VII UNSC decisions.',
+        keyword: '193 Member States · One-State One-Vote · Secretary-General',
+        takeaway: 'The General Assembly offers democratic representation while the Secretariat coordinates global agencies.' },
+      { id: 'icj-reform', label: '3. ICJ & Reform Debate', pos: [2.4, 1.65, 0.6], camPos: [4.8, 3.0, 3.6], camTarget: [2.2, 1.0, 0.6],
+        narration: 'The International Court of Justice at The Hague adjudicates interstate legal disputes with 15 judges elected for nine-year terms. India’s bid for permanent UNSC status rests on population, democracy, economy, and UN peacekeeping leadership.',
+        keyFact: 'UN reform involves two debates: restructuring membership criteria (G4: India, Brazil, Germany, Japan) and reviewing UN jurisdiction.',
+        keyword: 'ICJ (The Hague) · G4 Nations · Peacekeeping Contributors',
+        takeaway: 'Reforming UN structures is essential so international law reflects 21st-century multipolar realities.' },
+    ],
+  },
+  {
+    id: 'security', subject: 'polsci', code: 'Pol. Sci · Ch 5', title: 'Security in the Contemporary World',
+    sceneType: 'security', accent: '#06b6d4', overviewCam: { pos: [7.2, 4.6, 7.4], target: [0, 1.3, 0] },
+    steps: [
+      { id: 'trad', label: '1. Traditional Threat Ring', pos: [-0.8, 2.35, 0], camPos: [2.4, 3.0, 4.8], camTarget: [-0.8, 1.4, 0],
+        narration: 'Traditional security focuses on protecting territorial sovereignty from external military attack and internal civil conflict. States rely on deterrence, balance of power, alliances, disarmament, and confidence-building measures to prevent war.',
+        keyFact: 'Key arms treaties include NPT (1968), BWC (1972), CWC (1992), and SALT/START bilateral reductions.',
+        keyword: 'Sovereignty · Deterrence · Balance of Power · NPT/BWC',
+        takeaway: 'Traditional security treats the nation-state as the core referent object against military violence.' },
+      { id: 'nontrad', label: '2. Non-Traditional Threats', pos: [0.9, 2.05, 0.6], camPos: [3.4, 3.4, 4.4], camTarget: [-0.3, 1.45, 0.2],
+        narration: 'Non-traditional security expands the referent object to all humanity and human security—freedom from want and freedom from fear. It tackles global climate change, pandemics, forced migration, terrorism, and poverty through cooperative security.',
+        keyFact: 'Cooperative security replaces unilateral force with multilateral coordination through WHO, UNHRC, and climate accords.',
+        keyword: 'Human Security · Cooperative Security · Climate & Pandemics',
+        takeaway: 'Borderless challenges like pandemics and climate warming cannot be solved by national armies alone.' },
+      { id: 'india-sec', label: '3. India’s 4-Pronged Strategy', pos: [2.6, 1.85, 0.1], camPos: [5.4, 3.0, 3.8], camTarget: [2.3, 1.1, 0.1],
+        narration: 'India’s security policy blends four pillars: strengthening military and nuclear capability, supporting multilateral arms-control norms, handling internal insurgencies democratically, and achieving equitable economic development to lift citizens out of poverty.',
+        keyFact: 'India conducted Pokhran nuclear tests in 1974 and 1998 while advocating universal, non-discriminatory disarmament.',
+        keyword: '4-Pillar Strategy · Democratic Accommodation · Equitable Growth',
+        takeaway: 'True national security unites strong border defence with inclusive domestic democracy and human upliftment.' },
+    ],
+  },
+  {
+    id: 'one-party', subject: 'polsci', code: 'Pol. Sci · Ch 9', title: 'One-Party Dominance & Federal Balance',
+    sceneType: 'parliament', accent: '#06b6d4', overviewCam: { pos: [0.4, 5.2, 7.2], target: [0, 1.0, 0] },
+    steps: [
+      { id: 'elections', label: '1. First 3 General Elections', pos: [-1.8, 1.35, -0.3], camPos: [-3.4, 3.4, 4.4], camTarget: [-1.2, 1.0, -0.3],
+        narration: 'India’s first general elections (1951–52) defied skepticism by polling 17 crore voters via universal adult franchise under ECI chief Sukumar Sen. Under the First-Past-the-Post system, Congress won 364 of 489 seats with 45% vote share.',
+        keyFact: 'First-Past-the-Post (FPTP) magnified Congress’s 45% popular vote into roughly 74% of Lok Sabha seats (1952, 1957, 1962).',
+        keyword: 'Sukumar Sen (ECI) · Universal Adult Franchise · FPTP 364/489',
+        takeaway: 'Unlike authoritarian one-party states, India maintained open, multi-party democratic competition.' },
+      { id: 'coalition', label: '2. Congress Social Coalition', pos: [-0.3, 1.5, 0.4], camPos: [0.1, 3.8, 5.2], camTarget: [-0.3, 1.0, 0.1],
+        narration: 'Political scientist Rajni Kothari termed this system an umbrella coalition accommodating diverse castes, classes, linguistic groups, and factions inside one party. Internal factions acted like balanced democratic oppositions while keeping power.',
+        keyFact: 'In 1957, CPI defeated Congress in Kerala under E.M.S. Namboodiripad—proving peaceful democratic alternation was real.',
+        keyword: 'Social & Ideological Coalition · Kerala 1957 (CPI) · Rajni Kothari',
+        takeaway: 'Inclusive ideological flexibility explained why Congress dominated Indian politics for two full decades.' },
+      { id: 'federal', label: '3. Centre-State Federal Scale', pos: [2.3, 2.25, 0.2], camPos: [4.8, 3.3, 4.2], camTarget: [2.2, 1.2, 0.2],
+        narration: 'India’s federal architecture balances Union authority with linguistic state autonomy forged through the 1956 States Reorganisation Act. Later regional aspirations and coalition governments since 1989 strengthened cooperative federalism.',
+        keyFact: 'States Reorganisation Commission (1953) created 14 states and 6 UTs in 1956, deepening national unity.',
+        keyword: 'States Reorganisation Act (1956) · Linguistic States · Cooperative Federalism',
+        takeaway: 'Accommodating regional identity inside federal institutions strengthens rather than weakens Indian unity.' },
+    ],
+  },
+  {
+    id: 'intl-trade', subject: 'geography', code: 'Geo · World Ch 7', title: 'International Trade (Suez, Panama & Rhine)',
+    sceneType: 'trade', accent: '#10b981', overviewCam: { pos: [7.4, 4.8, 7.6], target: [0, 1.2, 0] },
+    steps: [
+      { id: 'suez', label: '1. Suez Sea-Level Canal', pos: [-1.1, 2.6, 0.8], camPos: [-3.4, 3.0, 4.4], camTarget: [-1.1, 1.5, 0.2],
+        narration: 'Opened in 1869 across Egypt, the 160-km sea-level Suez Canal joins the Mediterranean and Red Seas between Port Said and Port Suez. By bypassing Africa’s Cape of Good Hope, it slashes the London–Mumbai voyage by thousands of kilometers.',
+        keyFact: 'Suez has zero locks (sea-level) and handles roughly 100 ships daily, serving as Europe’s gateway to Asia.',
+        keyword: '1869 · Port Said to Port Suez · Zero Locks',
+        takeaway: 'Shorter maritime corridors dramatically cut freight fuel cost and transit time between Europe and the Indian Ocean.' },
+      { id: 'panama', label: '2. Panama Lock Cross-Section', pos: [2.2, 1.3, 0.2], camPos: [4.8, 3.1, 4.0], camTarget: [2.1, 0.9, 0.2],
+        narration: 'Constructed by the USA across Panama’s 72-km isthmus, the Panama Canal connects the Atlantic and Pacific Oceans. Unlike Suez, it lifts ships 26 meters above sea level through six sequential lock chambers via Gatun Lake.',
+        keyFact: 'Shortens the New York to San Francisco voyage by roughly 13,000 km compared to rounding Cape Horn.',
+        keyword: 'Gatun Lake · 6-Lock System · 26m Elevation Lift',
+        takeaway: 'Engineering locks conquer hilly continental divides to connect global maritime economies.' },
+      { id: 'rhine', label: '3. Rhine Inland Waterway', pos: [-2.4, 1.0, -1.3], camPos: [-4.8, 2.8, 3.0], camTarget: [-2.3, 0.7, -1.2],
+        narration: 'Flowing 700 km navigable from Basel in Switzerland to Rotterdam’s North Sea port, the Rhine is the world’s busiest inland waterway. Over 20,000 ocean-going ships and 200,000 inland barges carry industrial cargo past the Ruhr coalfield.',
+        keyFact: 'Connects Europe’s richest industrial belt—Germany, France, Switzerland, Belgium, and the Netherlands.',
+        keyword: 'Basel to Rotterdam · Ruhr Valley · 700 km Navigable',
+        takeaway: 'Low-friction river navigation integrates Europe’s heavy manufacturing directly into Atlantic ports.' },
+    ],
+  },
+  {
+    id: 'demographic', subject: 'geography', code: 'Geo · World Ch 2', title: 'Demographic Transition & Human Development',
+    sceneType: 'demographic', accent: '#10b981', overviewCam: { pos: [7.0, 4.8, 7.6], target: [0, 1.1, 0] },
+    steps: [
+      { id: 'stage1', label: '1. Stage 1: High Stationary', pos: [-2.4, 2.05, 0], camPos: [-4.4, 3.2, 4.8], camTarget: [-2.2, 1.0, 0],
+        narration: 'In Stage 1 of the Demographic Transition Theory, both Crude Birth Rate and Crude Death Rate remain very high around 35 per thousand. Epidemics, famine, and low literacy keep net population growth slow in pre-industrial agrarian societies.',
+        keyFact: 'Births ~35+ and Deaths ~35+ cancel out, producing low life expectancy and stationary population.',
+        keyword: 'High Fluctuating · Agrarian Society · ~200 Years Ago',
+        takeaway: 'High mortality forced families to have more children, resulting in slow overall growth.' },
+      { id: 'stage2', label: '2. Stage 2: Population Explosion', pos: [-0.8, 2.05, 0], camPos: [-1.4, 3.6, 5.4], camTarget: [-0.7, 1.1, 0],
+        narration: 'Stage 2 sees sanitation, vaccination, and food supply cut Death Rate sharply while Birth Rate remains stubbornly high. The wide gap between high births and plunging deaths generates a rapid population explosion in developing countries.',
+        keyFact: 'Examples in NCERT include Peru, Sri Lanka, and Kenya during transition expansion phases.',
+        keyword: 'Expanding Stage · Falling CDR · Wide Growth Gap',
+        takeaway: 'Public health breakthroughs drop death rates much faster than social norms lower birth rates.' },
+      { id: 'stage3', label: '3. Stages 3–4 & HDI Pillars', pos: [1.6, 2.1, 0], camPos: [4.8, 3.2, 4.8], camTarget: [1.5, 0.9, 0],
+        narration: 'By Stages 3 and 4, urbanization, female education, and family planning lower both birth and death rates to balanced stability. Mahbub-ul-Haq and Amartya Sen showed Human Development rests on four pillars: Equity, Sustainability, Productivity, and Empowerment.',
+        keyFact: 'UNDP HDI measures Health (life expectancy), Education (mean & expected schooling), and Income (GNI per capita).',
+        keyword: 'Low Fluctuating · 4 Pillars · Mahbub-ul-Haq & Amartya Sen',
+        takeaway: 'True development enlarges human choices and education rather than merely multiplying GDP.' },
+    ],
+  },
+  {
+    id: 'golden-quad', subject: 'geography', code: 'Geo · India Ch 15', title: 'Transport: Golden Quadrilateral Highway',
+    sceneType: 'gq', accent: '#10b981', overviewCam: { pos: [0.6, 6.2, 6.6], target: [0, 0.4, 0] },
+    steps: [
+      { id: 'gq-loop', label: '1. 5,846 km Mega Loop', pos: [-0.3, 1.35, -1.7], camPos: [2.8, 4.8, 5.4], camTarget: [0, 0.5, 0],
+        narration: 'Built by the National Highways Authority of India (NHAI), the Golden Quadrilateral links India’s four mega-metropolises: Delhi, Mumbai, Chennai, and Kolkata. Its 5,846-kilometer four-to-six-lane network drastically speeds freight and cuts inter-city travel time.',
+        keyFact: 'Connects the northern capital, western financial hub, southern manufacturing coast, and eastern port gateway.',
+        keyword: 'NHAI (1995) · 5,846 km · 4/6-Lane Superhighway',
+        takeaway: 'The Golden Quadrilateral forms the logistical backbone uniting India’s four economic corners.' },
+      { id: 'west-east', label: '2. Delhi–Mumbai & East-West', pos: [-1.45, 1.25, 0.1], camPos: [-3.8, 3.6, 3.8], camTarget: [-1.0, 0.6, 0.0],
+        narration: 'The western arm links Delhi through Jaipur and Ahmedabad to Mumbai’s Jawaharlal Nehru Port, powering industrial trade. Meanwhile, the North-South and East-West Corridors intersect cleanly at Jhansi.',
+        keyFact: 'North-South Corridor runs Srinagar to Kanyakumari (4,076 km); East-West runs Silchar to Porbandar (3,640 km).',
+        keyword: 'Srinagar–Kanyakumari · Silchar–Porbandar · Jhansi Junction',
+        takeaway: 'Express corridors complement rail and coastal ports to compress India’s economic geography.' },
+      { id: 'konkan-water', label: '3. Chennai–Kolkata & NW-1', pos: [1.1, 1.25, 0.8], camPos: [3.2, 3.4, 4.6], camTarget: [0.8, 0.5, 0.7],
+        narration: 'Beyond highways, the 760-km Konkan Railway cuts across Western Ghats tunnels and bridges from Roha to Mangalore. National Waterway 1 along the Ganga from Prayagraj to Haldia offers fuel-efficient bulk freight transport.',
+        keyFact: 'NW-1 (Ganga-Bhagirathi-Hooghly, 1,620 km) is India’s longest navigable inland waterway.',
+        keyword: 'Konkan Railway (1998) · NW-1 (1,620 km) · Prayagraj–Haldia',
+        takeaway: 'Multi-modal highways, mountain rail, and river waterways optimize geography for sustainable growth.' },
+    ],
+  },
+  {
+    id: 'story-arc', subject: 'english', code: 'English · Stories', title: 'Narrative Arc & Character Web (Kaleidoscope)',
+    sceneType: 'story', accent: '#a78bfa', overviewCam: { pos: [0.6, 4.8, 7.6], target: [0, 1.3, 0] },
+    steps: [
+      { id: 'exposition', label: '1. Exposition & Quote Hotspot', pos: [-2.6, 1.15, 0.2], camPos: [-4.6, 2.8, 4.2], camTarget: [-2.4, 0.7, 0.2],
+        narration: 'Exposition establishes mood, setting, and inner tension—like Eveline sitting beside her dusty window watching evening invade the avenue, or Neruda meeting enigmatic Frau Frieda in Vienna.',
+        keyFact: 'Joyce uses sensory dust imagery ("cretonne curtains") to mirror psychological entrapment before plot movement begins.',
+        keyword: 'Exposition · Atmospheric Motif · Magical Realism / Epiphany',
+        takeaway: 'Great short stories compress entire social worlds into the opening visual detail.' },
+      { id: 'climax', label: '2. Climax & Turning Point', pos: [0.0, 2.95, 0.0], camPos: [0.5, 4.2, 5.2], camTarget: [0, 2.0, 0],
+        narration: 'The Story Mountain peaks at Climax: Eveline gripping the iron railing at North Wall unable to board the ship with Frank, or Dr. Margolin catching sight of dead Gretl in Singer’s Brownsville wedding.',
+        keyFact: 'In Joyce, paralysis defeats desire; in Singer, surreal memory breaks through modern assimilation.',
+        keyword: 'Climax · North Wall Paralysis · Brownsville Surrealism',
+        takeaway: 'Climax reveals what a character values most when escape and memory collide.' },
+      { id: 'resolution', label: '3. Falling Action & Theme', pos: [2.6, 1.25, 0.2], camPos: [4.8, 2.8, 4.2], camTarget: [2.4, 0.8, 0.2],
+        narration: 'Falling action and resolution leave haunting thematic echoes: Marquez’s narrator discovering the cobra dream ring after Frau Frieda’s shipwreck, leaving the reader suspended between dream and reality.',
+        keyFact: 'Board questions compare narrative endings across Marquez (ambiguity), Joyce (stagnation), and Singer (memory).',
+        keyword: 'Resolution · Gold Cobra Ring · Open-Ended Irony',
+        takeaway: 'Symbolic objects tie the closing image straight back to the protagonist’s central dilemma.' },
+    ],
+  },
+  {
+    id: 'poetic-imagery', subject: 'english', code: 'English · Poetry', title: 'Poetic Devices: Shadow, Sun & Kubla Khan',
+    sceneType: 'poetry', accent: '#a78bfa', overviewCam: { pos: [6.8, 4.4, 7.2], target: [0, 1.4, 0] },
+    steps: [
+      { id: 'sun-conceit', label: '1. Metaphysical Sun & Shadow', pos: [-2.0, 2.55, 0.2], camPos: [-4.0, 3.2, 4.5], camTarget: [-1.8, 1.5, 0.2],
+        narration: 'In John Donne’s "A Lecture Upon the Shadow", morning love casts eastward shadows of doubt and disguise. At bright noon, the sun stands overhead and shadows vanish—a metaphysical conceit symbolizing completely transparent love.',
+        keyFact: 'Donne contrasts morning disguise with noon clarity, warning that declining love casts westward evening shadows.',
+        keyword: 'Metaphysical Conceit · Noon Clarity · Westward Shadow',
+        takeaway: 'Donne uses optical geometry of sunlight to argue love must stay steady at noon or fade.' },
+      { id: 'xanadu', label: '2. Kubla Khan’s Dome & Cavern', pos: [2.0, 1.9, 0.2], camPos: [4.4, 3.0, 4.4], camTarget: [1.8, 1.2, 0.2],
+        narration: 'Samuel Taylor Coleridge builds Xanadu upon sharp Romantic juxtaposition: a "sunny pleasure-dome" fused with "caves of ice" above the sacred river Alph plunging into a sunless sea.',
+        keyFact: 'Oxymoron ("sunny pleasure-dome with caves of ice") reconciles creative order and wild subterranean chaos.',
+        keyword: 'Romanticism · Sunny Dome & Caves of Ice · River Alph',
+        takeaway: 'Imagination unites opposite forces—sunlight and frost, architecture and untamed nature.' },
+      { id: 'prosody', label: '3. Sound, Meter & Tone', pos: [0, 2.45, -1.0], camPos: [0.4, 3.4, 5.2], camTarget: [0, 1.7, -0.5],
+        narration: 'Notice how rhythmic variation reinforces poetic meaning: Donne’s conversational iambs shift into philosophical urgency, while Coleridge’s alliterative "mazy motion" mimics the winding river and the Abyssinian maid’s dulcimer.',
+        keyFact: 'Always pair named devices (Conceit, Oxymoron, Alliteration, Symbolism) directly with brief line evidence in CBSE answers.',
+        keyword: 'Alliteration ("mazy motion") · Symbolism · Philosophical Tone',
+        takeaway: 'Exam-topper analysis links every figure of speech to the speaker’s emotional shift.' },
+    ],
+  },
+];
+
+const state = {
+  subject: 'history',
+  chapterId: 'harappa',
+  stepIndex: 0,
+  exploreMode: false,
+  muted: false,
+  speed: 1,
+  playing: false,
+  paused: false,
+  activeWord: -1,
+  voices: [],
+  captionTimerId: 0,
+};
+
+// DOM Refs
+const stageEl = document.getElementById('stage');
+const subjectTabsEl = document.getElementById('subject-tabs');
+const chapterListEl = document.getElementById('chapter-list');
+const sidebarEl = document.getElementById('sidebar');
+const sidebarLabelEl = document.getElementById('sidebar-subject-label');
+const examKickerEl = document.getElementById('exam-kicker');
+const examTitleEl = document.getElementById('exam-title');
+const examListEl = document.getElementById('exam-list');
+const stepsRowEl = document.getElementById('steps-row');
+const captionBoxEl = document.getElementById('caption-box');
+const playBtn = document.getElementById('play-btn');
+const replayBtn = document.getElementById('replay-btn');
+const muteBtn = document.getElementById('mute-btn');
+const exploreBtn = document.getElementById('explore-btn');
+const voiceSelectEl = document.getElementById('voice-select');
+
+let lastIsMobile = window.innerWidth <= 820;
+function applyResponsivePanels(forceCollapse = false) {
+  const isMobile = window.innerWidth <= 820;
+  if (isMobile && (forceCollapse || !lastIsMobile)) {
+    sidebarEl.classList.add('collapsed');
+  } else if (!isMobile && lastIsMobile) {
+    sidebarEl.classList.remove('collapsed');
+  }
+  lastIsMobile = isMobile;
+}
+applyResponsivePanels(true);
+
+// Three.js Setup (sized strictly to #stage container)
+const detectSoftwareGl = () => {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch { return true; }
+};
+const isSoftGl = detectSoftwareGl();
+const renderer = new THREE.WebGLRenderer({ antialias: !isSoftGl, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.setPixelRatio(isSoftGl ? 1 : Math.min(window.devicePixelRatio, 2));
+const initW = Math.max(1, stageEl.clientWidth || window.innerWidth);
+const initH = Math.max(1, stageEl.clientHeight || Math.floor(window.innerHeight * 0.56));
+renderer.setSize(initW, initH);
+renderer.domElement.style.display = 'block';
+renderer.domElement.style.width = '100%';
+renderer.domElement.style.height = '100%';
+renderer.shadowMap.enabled = !isSoftGl;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stageEl.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070b14);
+scene.fog = new THREE.FogExp2(0x070b14, 0.024);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = envTex;
+pmrem.dispose();
+
+const camera = new THREE.PerspectiveCamera(44, initW / initH, 0.1, 120);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = !isSoftGl;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 2.6;
+controls.maxDistance = 22;
+
+const hemi = new THREE.HemisphereLight(0xfef3c7, 0x0f172a, 0.9);
+scene.add(hemi);
+const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.0);
+keyLight.position.set(8, 12, 8);
+keyLight.castShadow = !isSoftGl;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.bias = -0.0005;
+keyLight.shadow.normalBias = 0.02;
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.8);
+rimLight.position.set(-7, 5, -6);
+scene.add(rimLight);
+
+const floorGrid = new THREE.GridHelper(28, 28, 0x334155, 0x1e293b);
+floorGrid.position.y = 0.01;
+floorGrid.material.transparent = true;
+floorGrid.material.opacity = 0.28;
+scene.add(floorGrid);
+
+const floorDisc = new THREE.Mesh(
+  new THREE.CircleGeometry(18, 48),
+  new THREE.MeshStandardMaterial({ color: 0x090f1d, roughness: 0.9, metalness: 0.08 })
+);
+floorDisc.rotation.x = -Math.PI / 2;
+floorDisc.receiveShadow = true;
+scene.add(floorDisc);
+
+let activeRoot = new THREE.Group();
+scene.add(activeRoot);
+let clickables = [];
+let stepMeshes = new Map();
+let animTick = () => {};
+const camTargetPos = new THREE.Vector3(7.8, 5.8, 8.2);
+const camTargetLook = new THREE.Vector3(0, 0.7, 0);
+let camLerping = false;
+controls.addEventListener('start', () => { camLerping = false; });
+
+const _accentColor = new THREE.Color();
+
+function disposeGroup(g) {
+  g.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+      else obj.material.dispose();
+    }
+  });
+}
+
+function registerClickable(obj, stepIdx) {
+  obj.traverse((child) => {
+    child.userData.stepIdx = stepIdx;
+    if (child.isMesh) {
+      if (!child.userData.baseScale) child.userData.baseScale = child.scale.clone();
+      if (child.material && child.material.emissive && child.userData.baseEmissive === undefined) {
+        child.material = child.material.clone();
+        child.userData.baseEmissive = child.material.emissive.getHex();
+        child.userData.baseEmissiveInt = child.material.emissiveIntensity ?? 0.15;
+      }
+      clickables.push(child);
+      const list = stepMeshes.get(stepIdx) || [];
+      list.push(child);
+      stepMeshes.set(stepIdx, list);
+    }
+  });
+}
+
+function updateActiveMeshHighlight(elapsed) {
+  const ch = getActiveChapter();
+  _accentColor.set(ch.accent);
+  const pulse = state.playing ? 0.45 + 0.35 * Math.sin(elapsed * 4.2) : 0.42;
+  for (const [stepIdx, meshes] of stepMeshes.entries()) {
+    const isActive = stepIdx === state.stepIndex;
+    for (const m of meshes) {
+      if (m.material && m.material.emissive) {
+        if (isActive) {
+          m.material.emissive.copy(_accentColor);
+          m.material.emissiveIntensity = pulse;
+        } else {
+          m.material.emissive.setHex(m.userData.baseEmissive ?? 0x000000);
+          m.material.emissiveIntensity = m.userData.baseEmissiveInt ?? 0.12;
+        }
+      }
+    }
+  }
+}
+
+function buildSceneForChapter(ch) {
+  scene.remove(activeRoot);
+  disposeGroup(activeRoot);
+  activeRoot = new THREE.Group();
+  clickables = [];
+  stepMeshes = new Map();
+  animTick = () => {};
+  rimLight.color.set(ch.accent);
+
+  const primaryMat = new THREE.MeshStandardMaterial({ color: ch.accent, roughness: 0.35, metalness: 0.35 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72, metalness: 0.1 });
+  const brickMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85, metalness: 0.05 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.35 });
+  const waterMat = new THREE.MeshPhysicalMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.1, clearcoat: 0.8 });
+
+  const animatedNodes = [];
+  const orbitGroups = [];
+
+  if (ch.sceneType === 'harappa') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.25, 5.6), darkMat);
+    base.position.y = 0.125; base.receiveShadow = true; activeRoot.add(base);
+
+    const citadelGrp = new THREE.Group();
+    const citadel = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.0, 4.3), brickMat);
+    citadel.position.set(-2.3, 0.75, 0); citadel.castShadow = true; citadelGrp.add(citadel);
+    for (const [bx, bz] of [[-3.5, -2.0], [-1.1, -2.0], [-3.5, 2.0], [-1.1, 2.0]]) {
+      const bastion = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, 0.42), brickMat);
+      bastion.position.set(bx, 0.85, bz);
+      citadelGrp.add(bastion);
+    }
+    activeRoot.add(citadelGrp);
+    registerClickable(citadelGrp, 0);
+
+    const bathGrp = new THREE.Group();
+    const bathRim = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.3, 2.2), stoneMat);
+    bathRim.position.set(-2.1, 1.25, 0.8);
+    const bathWater = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 1.8), waterMat);
+    bathWater.position.set(-2.1, 1.35, 0.8);
+    bathGrp.add(bathRim, bathWater);
+    activeRoot.add(bathGrp);
+    registerClickable(bathGrp, 1);
+
+    const lowerGrp = new THREE.Group();
+    for (let gx = 0; gx < 3; gx++) {
+      for (let gz = 0; gz < 3; gz++) {
+        const house = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.55 + ((gx + gz) % 2) * 0.22, 0.92), brickMat);
+        house.position.set(1.0 + gx * 1.2, 0.55, -1.3 + gz * 1.3);
+        house.castShadow = true;
+        lowerGrp.add(house);
+      }
+    }
+    activeRoot.add(lowerGrp);
+    registerClickable(lowerGrp, 2);
+
+    const drainGrp = new THREE.Group();
+    const drain = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 0.36), waterMat);
+    drain.position.set(0.6, 0.32, 2.2);
+    drainGrp.add(drain);
+    for (let s = -4; s <= 4; s++) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 0.44), stoneMat);
+      slab.position.set(0.6 + s * 0.62, 0.43, 2.2);
+      drainGrp.add(slab);
+    }
+    activeRoot.add(drainGrp);
+    registerClickable(drainGrp, 3);
+  } else if (ch.sceneType === 'colonial') {
+    const eicGrp = new THREE.Group();
+    const eic = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.6, 1.4), stoneMat);
+    eic.position.set(0, 0.8, -2.5); eic.castShadow = true;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.65, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), primaryMat);
+    dome.position.set(0, 1.6, -2.5);
+    eicGrp.add(eic, dome);
+    activeRoot.add(eicGrp);
+    registerClickable(eicGrp, 0);
+
+    const zamindar = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.1, 1.5), brickMat);
+    zamindar.position.set(-2.4, 0.55, 0.8); zamindar.castShadow = true; activeRoot.add(zamindar);
+    registerClickable(zamindar, 1);
+
+    const jotedar = new THREE.Group();
+    const hut = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.68, 1.15), darkMat);
+    hut.position.set(2.4, 0.34, 1.1);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.05, 0.62, 4), primaryMat);
+    roof.position.set(2.4, 0.96, 1.1); roof.rotation.y = Math.PI / 4;
+    jotedar.add(hut, roof); activeRoot.add(jotedar);
+    registerClickable(jotedar, 2);
+
+    const curves = [
+      new THREE.QuadraticBezierCurve3(new THREE.Vector3(-2.4, 0.9, 0.8), new THREE.Vector3(-1.3, 2.1, -0.8), new THREE.Vector3(0, 1.2, -2.3)),
+      new THREE.QuadraticBezierCurve3(new THREE.Vector3(2.4, 0.7, 1.1), new THREE.Vector3(1.4, 1.8, -0.6), new THREE.Vector3(0, 1.2, -2.3)),
+    ];
+    curves.forEach((curve, idx) => {
+      activeRoot.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.04, 8, false), primaryMat));
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), primaryMat);
+      activeRoot.add(orb);
+      animatedNodes.push({ orb, curve, offset: idx * 0.45 });
+    });
+  } else if (ch.sceneType === 'revolt1857') {
+    const mapSlab = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.25, 5.4), darkMat);
+    mapSlab.position.y = 0.125; mapSlab.receiveShadow = true; activeRoot.add(mapSlab);
+    const hubs = [
+      { pos: [-1.4, 0.5, -1.4], step: 0 }, // Meerut
+      { pos: [-2.1, 0.55, -1.1], step: 0 }, // Delhi
+      { pos: [0.8, 0.5, -0.3], step: 1 },  // Kanpur
+      { pos: [1.5, 0.55, -0.6], step: 1 }, // Lucknow
+      { pos: [-0.4, 0.5, 1.6], step: 2 },  // Jhansi
+    ];
+    hubs.forEach((h) => {
+      const pinGrp = new THREE.Group();
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.75, 12), primaryMat);
+      pin.position.set(h.pos[0], 0.62, h.pos[2]); pin.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), stoneMat);
+      cap.position.set(h.pos[0], 1.08, h.pos[2]);
+      pinGrp.add(pin, cap);
+      activeRoot.add(pinGrp);
+      registerClickable(pinGrp, h.step);
+    });
+    for (let i = 0; i < hubs.length - 1; i++) {
+      const a = new THREE.Vector3(...hubs[i].pos), b = new THREE.Vector3(...hubs[i + 1].pos);
+      const mid = a.clone().lerp(b, 0.5); mid.y += 1.25;
+      const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+      activeRoot.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.038, 8, false), primaryMat));
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), stoneMat);
+      activeRoot.add(orb);
+      animatedNodes.push({ orb, curve, offset: i * 0.25 });
+    }
+  } else if (ch.sceneType === 'un') {
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.95, 1), waterMat);
+    core.position.y = 1.65; core.castShadow = true; activeRoot.add(core);
+    const orbit = new THREE.Group(); orbit.position.y = 1.8; activeRoot.add(orbit);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.05, 10, 48), primaryMat);
+    ring.rotation.x = Math.PI / 2; orbit.add(ring);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const p5 = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), primaryMat);
+      p5.position.set(Math.cos(a) * 2.1, 0, Math.sin(a) * 2.1);
+      orbit.add(p5);
+    }
+    registerClickable(orbit, 0);
+    orbitGroups.push(orbit);
+
+    const gaGrp = new THREE.Group();
+    const ga = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.7, 16, 1, false, 0, Math.PI), stoneMat);
+    ga.position.set(-2.5, 0.65, 0.5);
+    const secretariat = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.35, 0.3), darkMat);
+    secretariat.position.set(-2.5, 1.0, -0.3);
+    gaGrp.add(ga, secretariat);
+    activeRoot.add(gaGrp);
+    registerClickable(gaGrp, 1);
+
+    const icjGrp = new THREE.Group();
+    const icj = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.95, 0.9), darkMat);
+    icj.position.set(2.5, 0.65, 0.5);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.08), primaryMat);
+    beam.position.set(2.5, 1.45, 0.5);
+    icjGrp.add(icj, beam);
+    activeRoot.add(icjGrp);
+    registerClickable(icjGrp, 2);
+  } else if (ch.sceneType === 'security') {
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.95, 24, 18), waterMat);
+    globe.position.set(-0.8, 1.45, 0); activeRoot.add(globe);
+    const tradRing = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.08, 10, 40), stoneMat);
+    tradRing.position.set(-0.8, 1.45, 0); tradRing.rotation.x = Math.PI / 2.2; activeRoot.add(tradRing);
+    registerClickable(globe, 0);
+    registerClickable(tradRing, 0);
+
+    const nonTrad = new THREE.Group(); nonTrad.position.set(-0.8, 1.45, 0); activeRoot.add(nonTrad);
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.055, 10, 48), primaryMat);
+    outerRing.rotation.x = Math.PI / 3; nonTrad.add(outerRing);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const node = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), primaryMat);
+      node.position.set(Math.cos(a) * 2.15, 0, Math.sin(a) * 2.15);
+      nonTrad.add(node);
+    }
+    registerClickable(nonTrad, 1);
+    orbitGroups.push(nonTrad);
+
+    const pillarsGrp = new THREE.Group();
+    pillarsGrp.position.set(2.6, 0.25, 0.1);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.22, 18), darkMat);
+    pillarsGrp.add(base);
+    for (let p = 0; p < 4; p++) {
+      const ang = (p / 4) * Math.PI * 2 + Math.PI / 4;
+      const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 1.25, 10), p === 0 ? primaryMat : stoneMat);
+      pil.position.set(Math.cos(ang) * 0.55, 0.72, Math.sin(ang) * 0.55);
+      pillarsGrp.add(pil);
+    }
+    activeRoot.add(pillarsGrp);
+    registerClickable(pillarsGrp, 2);
+  } else if (ch.sceneType === 'parliament') {
+    const congSeats = new THREE.Group();
+    const oppSeats = new THREE.Group();
+    for (let row = 0; row < 3; row++) {
+      const r = 1.35 + row * 0.72;
+      for (let i = 0; i < 7; i++) {
+        const a = Math.PI * 0.1 + (i / 6) * Math.PI * 0.8;
+        const isCong = i < 5;
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38 + row * 0.22, 0.4), isCong ? primaryMat : stoneMat);
+        seat.position.set(Math.cos(a) * r - 0.65, 0.3 + row * 0.14, Math.sin(a) * r - 1.15);
+        seat.rotation.y = -a;
+        if (isCong) congSeats.add(seat);
+        else oppSeats.add(seat);
+      }
+    }
+    activeRoot.add(congSeats, oppSeats);
+    registerClickable(congSeats, 0);
+    registerClickable(oppSeats, 1);
+
+    const scaleGrp = new THREE.Group();
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.1, 0.18), stoneMat);
+    beam.position.set(2.3, 1.85, 0.2);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 1.8, 12), darkMat);
+    pillar.position.set(2.3, 0.9, 0.2);
+    const panL = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.16, 0.18, 14), primaryMat);
+    panL.position.set(1.3, 1.38, 0.2);
+    const panR = panL.clone();
+    panR.position.set(3.3, 1.38, 0.2);
+    scaleGrp.add(beam, pillar, panL, panR);
+    activeRoot.add(scaleGrp);
+    registerClickable(scaleGrp, 2);
+  } else if (ch.sceneType === 'trade') {
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(1.45, 28, 22), darkMat);
+    globe.position.set(-1.1, 1.65, 0); activeRoot.add(globe);
+    const suezArc = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-2.4, 2.0, 0.8), new THREE.Vector3(-1.2, 3.1, 1.5), new THREE.Vector3(0.1, 1.4, 1.2));
+    const suezTube = new THREE.Mesh(new THREE.TubeGeometry(suezArc, 28, 0.048, 8, false), primaryMat);
+    const suezShip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.44), stoneMat);
+    activeRoot.add(suezTube, suezShip);
+    registerClickable(suezTube, 0);
+    registerClickable(suezShip, 0);
+    animatedNodes.push({ orb: suezShip, curve: suezArc, offset: 0 });
+
+    // Panama 6-lock cross-section chamber on the right
+    const lockGrp = new THREE.Group();
+    lockGrp.position.set(2.2, 0.25, 0.2);
+    const bankL = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.52, 0.48), stoneMat);
+    bankL.position.set(0, 0.26, -0.72);
+    const bankR = bankL.clone();
+    bankR.position.set(0, 0.26, 0.72);
+    const canalWater = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.28, 0.92), waterMat);
+    canalWater.position.y = 0.16;
+    const lockGate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.92, 1.05), primaryMat);
+    lockGate.position.set(-0.35, 0.5, 0);
+    const lockShip = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.3, 0.36), stoneMat);
+    lockShip.position.set(0.45, 0.4, 0);
+    lockGrp.add(bankL, bankR, canalWater, lockGate, lockShip);
+    activeRoot.add(lockGrp);
+    registerClickable(lockGrp, 1);
+
+    const rhine = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 0.85), waterMat);
+    rhine.position.set(-2.4, 0.35, -1.3); activeRoot.add(rhine);
+    registerClickable(rhine, 2);
+  } else if (ch.sceneType === 'demographic') {
+    const heights = [
+      [1.8, 1.75, 0.5],
+      [1.8, 0.85, 1.45],
+      [1.1, 0.6, 1.85],
+      [0.65, 0.55, 1.95],
+    ];
+    const birthPts = [], deathPts = [], popPts = [];
+    heights.forEach((h, idx) => {
+      const x = -2.4 + idx * 1.6;
+      const stageGrp = new THREE.Group();
+      const bBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, h[0], 0.42), primaryMat);
+      bBar.position.set(x, h[0] / 2, -0.55);
+      const dBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, h[1], 0.42), brickMat);
+      dBar.position.set(x, h[1] / 2, 0.0);
+      const pBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, h[2], 0.42), waterMat);
+      pBar.position.set(x, h[2] / 2, 0.55);
+      stageGrp.add(bBar, dBar, pBar);
+      activeRoot.add(stageGrp);
+      registerClickable(stageGrp, Math.min(2, idx));
+      birthPts.push(new THREE.Vector3(x, h[0] + 0.08, -0.55));
+      deathPts.push(new THREE.Vector3(x, h[1] + 0.08, 0.0));
+      popPts.push(new THREE.Vector3(x, h[2] + 0.08, 0.55));
+    });
+    activeRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(birthPts), 32, 0.045, 8, false), primaryMat));
+    activeRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(deathPts), 32, 0.045, 8, false), brickMat));
+    activeRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(popPts), 32, 0.045, 8, false), waterMat));
+  } else if (ch.sceneType === 'gq') {
+    // Stylized India peninsula relief
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.4, -2.5); shape.lineTo(0.8, -2.1); shape.lineTo(2.1, -0.7);
+    shape.lineTo(1.2, 0.6); shape.lineTo(0.3, 2.4); shape.lineTo(-0.8, 1.2);
+    shape.lineTo(-2.1, 0.1); shape.lineTo(-1.3, -1.6); shape.closePath();
+    const mapGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.25, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.06 });
+    mapGeo.rotateX(Math.PI / 2);
+    const mapMesh = new THREE.Mesh(mapGeo, darkMat);
+    mapMesh.position.y = 0.28;
+    activeRoot.add(mapMesh);
+
+    const cities = [
+      [-0.3, 0.6, -1.7], // Delhi
+      [-1.55, 0.6, 0.15], // Mumbai
+      [0.35, 0.6, 1.8],  // Chennai
+      [1.5, 0.6, -0.35], // Kolkata
+    ];
+    cities.forEach((c, i) => {
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.85, 14), primaryMat);
+      tower.position.set(c[0], 0.65, c[2]); activeRoot.add(tower);
+      registerClickable(tower, i < 2 ? i : 2);
+      const next = cities[(i + 1) % cities.length];
+      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(...c), new THREE.Vector3((c[0] + next[0]) / 2, 1.35, (c[2] + next[2]) / 2), new THREE.Vector3(...next));
+      activeRoot.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.055, 8, false), primaryMat));
+      const pod = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), stoneMat);
+      activeRoot.add(pod);
+      animatedNodes.push({ orb: pod, curve, offset: i * 0.25 });
+    });
+  } else if (ch.sceneType === 'story') {
+    const heights = [0.65, 1.45, 2.55, 1.55, 0.85];
+    heights.forEach((h, i) => {
+      const peakGrp = new THREE.Group();
+      const block = new THREE.Mesh(new THREE.ConeGeometry(0.82, h, 5), i === 2 ? primaryMat : stoneMat);
+      block.position.set(-2.6 + i * 1.3, h / 2, 0);
+      const quoteOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), primaryMat);
+      quoteOrb.position.set(-2.6 + i * 1.3, h + 0.35, 0);
+      peakGrp.add(block, quoteOrb);
+      activeRoot.add(peakGrp);
+      const mappedStep = i <= 1 ? 0 : i === 2 ? 1 : 2;
+      registerClickable(peakGrp, mappedStep);
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.055, 10, 24), primaryMat);
+    ring.position.set(0, 3.0, 0); activeRoot.add(ring);
+    orbitGroups.push(ring);
+  } else if (ch.sceneType === 'poetry') {
+    const sunGrp = new THREE.Group();
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(0.52, 20, 16), primaryMat);
+    sun.position.set(-2.0, 2.2, 0);
+    const shadowDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.06, 20), darkMat);
+    shadowDisc.position.set(-2.0, 0.2, 0.35);
+    sunGrp.add(sun, shadowDisc);
+    activeRoot.add(sunGrp);
+    registerClickable(sunGrp, 0);
+
+    const xanaduGrp = new THREE.Group();
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), stoneMat);
+    dome.position.set(2.0, 0.7, 0);
+    const ice = new THREE.Mesh(new THREE.OctahedronGeometry(0.68, 0), waterMat);
+    ice.position.set(2.0, 0.45, 1.15);
+    xanaduGrp.add(dome, ice);
+    activeRoot.add(xanaduGrp);
+    registerClickable(xanaduGrp, 1);
+
+    const wave = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.06, 10, 36), primaryMat);
+    wave.position.set(0, 2.0, -0.9); activeRoot.add(wave);
+    registerClickable(wave, 2);
+    orbitGroups.push(wave);
+  }
+
+  scene.add(activeRoot);
+  const ov = ch.overviewCam || { pos: [7.6, 6.0, 9.0], target: [0, 0.7, 0] };
+  camera.position.set(...ov.pos);
+  controls.target.set(...ov.target);
+  controls.update();
+  camTargetPos.set(...ov.pos);
+  camTargetLook.set(...ov.target);
+  camLerping = false;
+
+  animTick = (elapsed) => {
+    orbitGroups.forEach((g, idx) => { g.rotation.y = elapsed * (0.45 + idx * 0.2); });
+    animatedNodes.forEach(({ orb, curve, offset }) => {
+      const t = (elapsed * 0.22 + offset) % 1;
+      orb.position.copy(curve.getPointAt(t));
+    });
+    updateActiveMeshHighlight(elapsed);
+  };
+  focusStep(0, false, false);
+}
+
+function getActiveChapter() { return CHAPTERS.find((c) => c.id === state.chapterId) || CHAPTERS[0]; }
+
+function clearCaptionTimer() {
+  if (state.captionTimerId) {
+    window.clearInterval(state.captionTimerId);
+    state.captionTimerId = 0;
+  }
+}
+
+function stopAudio() {
+  clearCaptionTimer();
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+  state.playing = false; state.paused = false; state.activeWord = -1;
+  playBtn.textContent = 'Play';
+}
+
+function speakStep(step) {
+  stopAudio();
+  if (state.exploreMode) return;
+
+  const words = step.narration.split(/\s+/).filter(Boolean);
+  const estDurationMs = Math.max(3600, (words.length / 2.35 / state.speed) * 1000);
+  const startTs = performance.now();
+  let boundaryReceived = false;
+
+  state.playing = true;
+  state.paused = false;
+  state.activeWord = 0;
+  playBtn.textContent = 'Pause';
+  renderCaptions(step);
+
+  // Smooth fallback timer ensures captions progress reliably even if muted or if browser omits onboundary events
+  state.captionTimerId = window.setInterval(() => {
+    if (state.paused) return;
+    const elapsedMs = performance.now() - startTs;
+    const ratio = Math.min(1, elapsedMs / estDurationMs);
+    if (!boundaryReceived) {
+      const nextWord = Math.min(words.length - 1, Math.floor(ratio * words.length));
+      if (nextWord !== state.activeWord) {
+        state.activeWord = nextWord;
+        renderCaptions(step);
+      }
+    }
+    if ((state.muted && ratio >= 1) || elapsedMs >= estDurationMs + 2500) {
+      clearCaptionTimer();
+      state.playing = false;
+      state.activeWord = words.length - 1;
+      renderCaptions(step);
+      playBtn.textContent = 'Play';
+    }
+  }, 110);
+
+  if (state.muted || !('speechSynthesis' in window)) return;
+
+  try {
+    const utter = new SpeechSynthesisUtterance(step.narration);
+    utter.rate = state.speed;
+    const chosenVoice = voiceSelectEl.value;
+    const v = state.voices.find((x) => x.voiceURI === chosenVoice);
+    if (v) utter.voice = v;
+    utter.onboundary = (e) => {
+      if (e.name === 'word') {
+        boundaryReceived = true;
+        const prefix = step.narration.slice(0, e.charIndex).trim();
+        state.activeWord = prefix ? prefix.split(/\s+/).length : 0;
+        renderCaptions(step);
+      }
+    };
+    utter.onend = () => {
+      clearCaptionTimer();
+      state.playing = false; state.activeWord = words.length - 1;
+      renderCaptions(step);
+      playBtn.textContent = 'Play';
+    };
+    utter.onerror = () => {
+      if (!state.muted) {
+        // Leave fallback caption timer running cleanly if synthesis is silent
+      }
+    };
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Fallback timer drives synchronized captions cleanly
+  }
+}
+
+function renderCaptions(step) {
+  const words = step.narration.split(/\s+/).filter(Boolean);
+  captionBoxEl.innerHTML = words.map((w, i) => {
+    const cls = i === state.activeWord ? 'caption-word active' : (i < state.activeWord ? 'caption-word spoken' : 'caption-word');
+    return `<span class="${cls}">${w}</span>`;
+  }).join(' ');
+}
+
+function focusStep(idx, triggerSpeech = true, moveCam = true) {
+  const ch = getActiveChapter();
+  state.stepIndex = Math.max(0, Math.min(ch.steps.length - 1, idx));
+  const step = ch.steps[state.stepIndex];
+  if (moveCam) {
+    camTargetPos.set(...step.camPos);
+    camTargetLook.set(...step.camTarget);
+    camLerping = true;
+  }
+
+  examKickerEl.textContent = `${ch.code} · STOP ${state.stepIndex + 1} OF ${ch.steps.length}`;
+  examTitleEl.textContent = step.label.replace(/^\d+\.\s*/, '');
+  examListEl.innerHTML = `
+    <li class="exam-item"><strong>Key Fact</strong>${step.keyFact}</li>
+    <li class="exam-item"><strong>Board-Exam Keyword</strong>${step.keyword}</li>
+    <li class="exam-item"><strong>1-Line Takeaway</strong>${step.takeaway}</li>
+  `;
+  renderCaptions(step);
+  renderStepsRow();
+  if (triggerSpeech && !state.exploreMode) speakStep(step);
+}
+
+function renderStepsRow() {
+  const ch = getActiveChapter();
+  stepsRowEl.innerHTML = '';
+  ch.steps.forEach((s, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `step-btn ${idx === state.stepIndex ? 'active' : ''}`;
+    b.textContent = s.label;
+    b.onclick = () => focusStep(idx, true);
+    stepsRowEl.appendChild(b);
+  });
+}
+
+function renderSubjectAndChapters() {
+  const activeSub = SUBJECTS.find((s) => s.id === state.subject) || SUBJECTS[0];
+  document.documentElement.style.setProperty('--accent', activeSub.accent);
+  sidebarLabelEl.textContent = activeSub.name;
+
+  subjectTabsEl.innerHTML = '';
+  SUBJECTS.forEach((sub) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `tab-btn ${sub.id === state.subject ? 'active' : ''}`;
+    b.textContent = sub.name;
+    b.onclick = () => {
+      stopAudio();
+      state.subject = sub.id;
+      const first = CHAPTERS.find((c) => c.subject === sub.id);
+      if (first) state.chapterId = first.id;
+      renderSubjectAndChapters();
+      buildSceneForChapter(getActiveChapter());
+    };
+    subjectTabsEl.appendChild(b);
+  });
+
+  chapterListEl.innerHTML = '';
+  CHAPTERS.filter((c) => c.subject === state.subject).forEach((ch) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `ch-btn ${ch.id === state.chapterId ? 'active' : ''}`;
+    b.innerHTML = `<div class="ch-code">${ch.code}</div><div class="ch-title">${ch.title}</div>`;
+    b.onclick = () => {
+      stopAudio();
+      state.chapterId = ch.id;
+      renderSubjectAndChapters();
+      buildSceneForChapter(ch);
+      if (window.innerWidth <= 820) sidebarEl.classList.add('collapsed');
+    };
+    chapterListEl.appendChild(b);
+  });
+}
+
+function syncVoices() {
+  if (!('speechSynthesis' in window)) return;
+  const seen = new Set();
+  state.voices = window.speechSynthesis.getVoices().filter((v) => {
+    const k = `${v.voiceURI}-${v.lang}`;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  }).sort((a, b) => (/en-IN|en/i.test(a.lang) ? 0 : 1) - (/en-IN|en/i.test(b.lang) ? 0 : 1));
+  voiceSelectEl.innerHTML = '<option value="">Default Device Voice</option>';
+  state.voices.slice(0, 14).forEach((v) => {
+    const opt = document.createElement('option');
+    opt.value = v.voiceURI;
+    opt.textContent = `${v.name} (${v.lang})`;
+    voiceSelectEl.appendChild(opt);
+  });
+}
+syncVoices();
+if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = syncVoices;
+
+voiceSelectEl.onchange = () => {
+  if (state.playing) speakStep(getActiveChapter().steps[state.stepIndex]);
+};
+
+// Controls wiring
+playBtn.onclick = () => {
+  if (state.exploreMode) {
+    state.exploreMode = false;
+    exploreBtn.textContent = 'Explore Mode: OFF';
+    exploreBtn.classList.remove('toggled');
+  }
+  if (state.playing && 'speechSynthesis' in window) {
+    if (state.paused) {
+      try { window.speechSynthesis.resume(); } catch {}
+      state.paused = false; playBtn.textContent = 'Pause';
+    } else {
+      try { window.speechSynthesis.pause(); } catch {}
+      state.paused = true; playBtn.textContent = 'Resume';
+    }
+  } else {
+    focusStep(state.stepIndex, true);
+  }
+};
+replayBtn.onclick = () => focusStep(state.stepIndex, true);
+muteBtn.onclick = () => {
+  state.muted = !state.muted;
+  muteBtn.textContent = state.muted ? 'Mute: ON' : 'Mute: OFF';
+  muteBtn.classList.toggle('toggled', state.muted);
+  if (state.muted && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+};
+exploreBtn.onclick = () => {
+  state.exploreMode = !state.exploreMode;
+  exploreBtn.textContent = state.exploreMode ? 'Explore Mode: ON' : 'Explore Mode: OFF';
+  exploreBtn.classList.toggle('toggled', state.exploreMode);
+  if (state.exploreMode) stopAudio();
+};
+document.getElementById('reset-cam-btn').onclick = () => {
+  const ov = getActiveChapter().overviewCam;
+  camTargetPos.set(...ov.pos); camTargetLook.set(...ov.target); camLerping = true;
+};
+document.getElementById('toggle-chapters').onclick = () => {
+  sidebarEl.classList.toggle('collapsed');
+};
+document.getElementById('close-sidebar').onclick = () => sidebarEl.classList.add('collapsed');
+document.querySelectorAll('.speed-btn').forEach((btn) => {
+  btn.onclick = () => {
+    state.speed = Number(btn.dataset.speed);
+    document.querySelectorAll('.speed-btn').forEach((b) => b.classList.toggle('toggled', b === btn));
+    if (state.playing) speakStep(getActiveChapter().steps[state.stepIndex]);
+  };
+});
+
+// Raycasting click on 3D objects updates the written explanation below (ignores OrbitControls drags)
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downPos = { x: 0, y: 0 };
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downPos = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(clickables, true);
+  if (hits.length > 0) {
+    let obj = hits[0].object;
+    while (obj && obj.userData.stepIdx === undefined) obj = obj.parent;
+    if (obj && obj.userData.stepIdx !== undefined) {
+      if (window.innerWidth <= 820) sidebarEl.classList.add('collapsed');
+      focusStep(obj.userData.stepIdx, !state.exploreMode);
+    }
+  }
+});
+
+function syncStageSize() {
+  const w = Math.max(1, stageEl.clientWidth);
+  const h = Math.max(1, stageEl.clientHeight);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  renderer.render(scene, camera);
+}
+if ('ResizeObserver' in window) {
+  new ResizeObserver(() => syncStageSize()).observe(stageEl);
+}
+window.addEventListener('resize', () => {
+  applyResponsivePanels(false);
+  syncStageSize();
+});
+
+renderSubjectAndChapters();
+buildSceneForChapter(getActiveChapter());
+syncStageSize();
+
+function afterDraw(cb) {
+  const gl = renderer.getContext();
+  if (!gl || !gl.fenceSync) { window.setTimeout(cb, 80); return; }
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  const poll = () => {
+    const st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+    if (st === gl.UNSIGNALED) window.setTimeout(poll, 5);
+    else { if (sync) gl.deleteSync(sync); window.setTimeout(cb, 80); }
+  };
+  window.setTimeout(poll, 5);
+}
+
+const clock = new THREE.Clock();
+function animate() {
+  const dt = Math.min(0.05, clock.getDelta());
+  const elapsed = clock.elapsedTime;
+  if (camLerping) {
+    camera.position.lerp(camTargetPos, 1 - Math.exp(-5 * dt));
+    controls.target.lerp(camTargetLook, 1 - Math.exp(-5 * dt));
+    if (camera.position.distanceTo(camTargetPos) < 0.04) camLerping = false;
+  }
+  controls.update();
+  animTick(elapsed);
+  renderer.render(scene, camera);
+  if (isSoftGl) afterDraw(animate);
+  else requestAnimationFrame(animate);
+}
+animate();
+</script>
+</body>
+</html>
