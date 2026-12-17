@@ -99,6 +99,8 @@ export function estimateSpeechDurationSec(wordCount: number, speed: number): num
   return Math.max(4, wordCount / 2.35 / safeSpeed);
 }
 
+export const DEFAULT_VOICE_ID = 'ai:Kore';
+
 export interface TtsFailureClassification {
   fallbackToDevice: boolean;
   rateLimited: boolean;
@@ -123,37 +125,69 @@ export function classifyTtsFailure(
     return {
       fallbackToDevice: true,
       rateLimited: true,
-      userMessage: 'AI Voice daily limit reached — switched smoothly to Device Voice.',
+      userMessage: 'Built-in AI Kore quota reached — playing via Kore offline tutor fallback.',
     };
   }
   if (status === 503 || code === 'NO_API_KEY') {
     return {
       fallbackToDevice: true,
       rateLimited: false,
-      userMessage: 'Studio AI Voice is not configured — playing with Device Voice.',
+      userMessage: 'AI voice server unconfigured — playing via Kore offline tutor fallback.',
     };
   }
   if (status === 404 || status === 0) {
     return {
       fallbackToDevice: true,
       rateLimited: false,
-      userMessage: 'Offline / standalone mode — playing with Device Voice.',
+      userMessage: 'Offline / standalone mode — playing via Kore offline tutor fallback.',
     };
   }
   return {
     fallbackToDevice: true,
     rateLimited: false,
-    userMessage: 'AI Voice temporarily unavailable — playing with Device Voice.',
+    userMessage: 'AI Kore cloud temporary hiccup — playing via Kore offline tutor fallback.',
   };
 }
 
 export function sanitizeVoiceId(raw: unknown): string {
-  if (typeof raw !== 'string') return 'device:default';
+  if (typeof raw !== 'string') return DEFAULT_VOICE_ID;
   const trimmed = raw.trim();
   if (trimmed.startsWith('ai:') || trimmed.startsWith('device:')) {
     return trimmed;
   }
-  return 'device:default';
+  return DEFAULT_VOICE_ID;
+}
+
+export function buildTtsApiUrl(baseUrl?: string): string {
+  const clean = typeof baseUrl === 'string' ? baseUrl.trim().replace(/\/+$/, '') : '';
+  return clean ? `${clean}/api/tts` : '/api/tts';
+}
+
+export function selectKoreFallbackVoice<
+  T extends { name: string; lang: string; voiceURI?: string },
+>(voices: readonly T[]): T | undefined {
+  if (voices.length === 0) return undefined;
+  const scoreVoice = (v: T): number => {
+    let score = 0;
+    if (/^en-IN$/i.test(v.lang)) score += 40;
+    else if (/^hi-IN$/i.test(v.lang)) score += 25;
+    else if (/^en/i.test(v.lang)) score += 15;
+    if (/(female|woman|heera|raveena|veena|lekha|priya|aditi|neerja|samantha|ava|serena|aria|jenny|karen|victoria|natural|neural)/i.test(v.name)) {
+      score += 30;
+    }
+    if (/google/i.test(v.name)) score += 10;
+    return score;
+  };
+  let best = voices[0];
+  let bestScore = scoreVoice(best);
+  for (let i = 1; i < voices.length; i++) {
+    const sc = scoreVoice(voices[i]);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = voices[i];
+    }
+  }
+  return best;
 }
 
 export interface GeminiServerErrorClassification {

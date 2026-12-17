@@ -3,12 +3,15 @@ import test from 'node:test';
 import { ALL_SUBJECT_CHAPTERS, SUBJECT_CHAPTERS_MAP } from '../data/allSubjectsData';
 import {
   buildChapterVideoBeats,
+  buildTtsApiUrl,
   classifyGeminiServerError,
   classifyTtsFailure,
   computeWordIndexFromProgress,
+  DEFAULT_VOICE_ID,
   estimateSpeechDurationSec,
   isRateLimitErrorLike,
   sanitizeVoiceId,
+  selectKoreFallbackVoice,
 } from './explainerLogic';
 
 test('all 61 chapters across 4 CBSE Class 12 Humanities subjects are present', () => {
@@ -64,16 +67,27 @@ test('TTS 429 rate-limit and offline errors cleanly classify for Device Voice fa
   const quota = classifyTtsFailure(429, 'RATE_LIMIT', 'Rate limit exceeded');
   assert.equal(quota.fallbackToDevice, true);
   assert.equal(quota.rateLimited, true);
-  assert.match(quota.userMessage, /Device Voice/i);
+  assert.match(quota.userMessage, /Kore/i);
 
   const offline = classifyTtsFailure(0, undefined, 'Failed to fetch');
   assert.equal(offline.fallbackToDevice, true);
   assert.equal(offline.rateLimited, false);
 
+  assert.equal(DEFAULT_VOICE_ID, 'ai:Kore');
   assert.equal(sanitizeVoiceId('ai:Kore'), 'ai:Kore');
   assert.equal(sanitizeVoiceId('device:en-IN'), 'device:en-IN');
-  assert.equal(sanitizeVoiceId('invalid'), 'device:default');
-  assert.equal(sanitizeVoiceId(null), 'device:default');
+  assert.equal(sanitizeVoiceId('invalid'), 'ai:Kore');
+  assert.equal(sanitizeVoiceId(null), 'ai:Kore');
+
+  assert.equal(buildTtsApiUrl(), '/api/tts');
+  assert.equal(buildTtsApiUrl('https://example.run.app/'), 'https://example.run.app/api/tts');
+
+  const best = selectKoreFallbackVoice([
+    { name: 'Generic Male Voice', lang: 'en-US' },
+    { name: 'Google India Female Natural', lang: 'en-IN' },
+    { name: 'French Voice', lang: 'fr-FR' },
+  ]);
+  assert.equal(best?.name, 'Google India Female Natural');
 });
 
 test('server-side Gemini error classifier returns HTTP 429 on RateLimitError instead of 500', () => {

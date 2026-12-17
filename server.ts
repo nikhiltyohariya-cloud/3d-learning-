@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -30,16 +31,36 @@ interface CachedTtsAudio {
   mimeType: string;
   voice: string;
 }
-const MAX_TTS_CACHE_SIZE = 60;
+const MAX_TTS_CACHE_SIZE = 80;
+const TTS_DISK_CACHE_DIR = path.resolve(__dirname, '.tts-cache');
 const ttsAudioCache = new Map<string, CachedTtsAudio>();
 let ttsRateLimitedUntil = 0;
 
+function ttsDiskPath(key: string): string {
+  const hash = crypto.createHash('sha256').update(key).digest('hex');
+  return path.join(TTS_DISK_CACHE_DIR, `${hash}.json`);
+}
+
 function getCachedTtsAudio(key: string): CachedTtsAudio | undefined {
   const hit = ttsAudioCache.get(key);
-  if (!hit) return undefined;
-  ttsAudioCache.delete(key);
-  ttsAudioCache.set(key, hit);
-  return hit;
+  if (hit) {
+    ttsAudioCache.delete(key);
+    ttsAudioCache.set(key, hit);
+    return hit;
+  }
+  try {
+    const file = ttsDiskPath(key);
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as CachedTtsAudio;
+      if (parsed?.audioBase64) {
+        ttsAudioCache.set(key, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore malformed cache entries
+  }
+  return undefined;
 }
 
 function setCachedTtsAudio(key: string, entry: CachedTtsAudio) {
@@ -48,6 +69,12 @@ function setCachedTtsAudio(key: string, entry: CachedTtsAudio) {
     if (oldestKey) ttsAudioCache.delete(oldestKey);
   }
   ttsAudioCache.set(key, entry);
+  try {
+    fs.mkdirSync(TTS_DISK_CACHE_DIR, { recursive: true });
+    fs.writeFileSync(ttsDiskPath(key), JSON.stringify(entry), 'utf8');
+  } catch {
+    // Ignore disk cache write errors on read-only filesystems
+  }
 }
 
 const CHAPTER_SCHEMA = {

@@ -211,7 +211,7 @@ export default function TopperAnswerPanel({
               onChange={(e) => onChangeVoiceId(e.target.value)}
               className="w-full appearance-none rounded-lg border border-white/12 bg-[#0b1019] pl-2.5 pr-7 py-1.5 text-[11px] font-medium text-slate-200 focus:outline-none focus:border-white/40 cursor-pointer truncate"
             >
-              <optgroup label="Studio AI Voices">
+              <optgroup label="Built-in Studio AI Voices (Kore Default)">
                 {AI_VOICES.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label}
@@ -219,7 +219,7 @@ export default function TopperAnswerPanel({
                 ))}
               </optgroup>
               <optgroup label="Device Voices (Offline)">
-                <option value="device:default">Device Voice · Auto Indian/English</option>
+                <option value="device:default">Kore Tutor Profile (Device Voice)</option>
                 {deviceVoices.slice(0, 12).map((dv, idx) => (
                   <option key={`${dv.voiceURI}-${dv.lang}-${idx}`} value={`device:${dv.voiceURI}`}>
                     Device · {dv.name} ({dv.lang})

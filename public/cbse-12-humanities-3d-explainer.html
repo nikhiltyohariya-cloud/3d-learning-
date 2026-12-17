@@ -1077,8 +1077,18 @@ function speakStep(step) {
     const utter = new SpeechSynthesisUtterance(step.narration);
     utter.rate = state.speed;
     const chosenVoice = voiceSelectEl.value;
-    const v = state.voices.find((x) => x.voiceURI === chosenVoice);
-    if (v) utter.voice = v;
+    const v = chosenVoice
+      ? state.voices.find((x) => x.voiceURI === chosenVoice)
+      : state.voices.find((x) => /(heera|raveena|veena|lekha|priya|aditi|neerja|samantha|ava|aria|female|natural)/i.test(x.name)) ||
+        state.voices.find((x) => /en-IN/i.test(x.lang)) ||
+        state.voices.find((x) => /^en/i.test(x.lang));
+    if (v) {
+      utter.voice = v;
+      utter.lang = v.lang;
+    } else {
+      utter.lang = 'en-IN';
+    }
+    if (!chosenVoice) utter.pitch = 1.04;
     utter.onboundary = (e) => {
       if (e.name === 'word') {
         boundaryReceived = true;
@@ -1194,7 +1204,7 @@ function syncVoices() {
     if (seen.has(k)) return false;
     seen.add(k); return true;
   }).sort((a, b) => (/en-IN|en/i.test(a.lang) ? 0 : 1) - (/en-IN|en/i.test(b.lang) ? 0 : 1));
-  voiceSelectEl.innerHTML = '<option value="">Default Device Voice</option>';
+  voiceSelectEl.innerHTML = '<option value="">Built-in Kore Tutor Profile (Auto)</option>';
   state.voices.slice(0, 14).forEach((v) => {
     const opt = document.createElement('option');
     opt.value = v.voiceURI;

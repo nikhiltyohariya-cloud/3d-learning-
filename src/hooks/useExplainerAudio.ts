@@ -2,13 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SubjectChapter } from '../types/cbse';
 import {
   buildChapterVideoBeats,
+  buildTtsApiUrl,
   classifyTtsFailure,
   computeWordIndexFromProgress,
+  DEFAULT_VOICE_ID,
   estimateSpeechDurationSec,
   ExplainLang,
   sanitizeVoiceId,
+  selectKoreFallbackVoice,
   VideoBeat,
 } from '../utils/explainerLogic';
+import { getCachedKoreClip, saveCachedKoreClip } from '../utils/koreAudioCache';
 
 export type { ExplainLang, VideoBeat };
 
@@ -18,7 +22,7 @@ export interface AudioPrefs {
 }
 
 export const AI_VOICES = [
-  { id: 'ai:Kore', label: 'AI Voice · Kore (Clear Tutor)' },
+  { id: 'ai:Kore', label: 'Built-in AI · Kore (Default Tutor)' },
   { id: 'ai:Puck', label: 'AI Voice · Puck (Warm Expressive)' },
   { id: 'ai:Charon', label: 'AI Voice · Charon (Deep Storyteller)' },
   { id: 'ai:Fenrir', label: 'AI Voice · Fenrir (Bold Narrator)' },
@@ -26,12 +30,12 @@ export const AI_VOICES = [
 ];
 
 export const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
-const AUDIO_PREFS_KEY = 'cbse12.studio3d.audioPrefs.v2';
+const AUDIO_PREFS_KEY = 'cbse12.studio3d.audioPrefs.v3';
 
 function loadAudioPrefs(): AudioPrefs {
   try {
     const raw = localStorage.getItem(AUDIO_PREFS_KEY);
-    if (!raw) return { voiceId: 'device:default', speed: 1 };
+    if (!raw) return { voiceId: DEFAULT_VOICE_ID, speed: 1 };
     const parsed = JSON.parse(raw);
     return {
       voiceId: sanitizeVoiceId(parsed?.voiceId),
@@ -41,7 +45,7 @@ function loadAudioPrefs(): AudioPrefs {
           : 1,
     };
   } catch {
-    return { voiceId: 'device:default', speed: 1 };
+    return { voiceId: DEFAULT_VOICE_ID, speed: 1 };
   }
 }
 
@@ -249,12 +253,11 @@ export function useExplainerAudio({
 
       const utter = new SpeechSynthesisUtterance(beat.script);
       const chosenUri = voiceId.startsWith('device:') ? voiceId.slice('device:'.length) : '';
-      const matched =
-        (chosenUri && chosenUri !== 'default'
+      const explicitMatch =
+        chosenUri && chosenUri !== 'default'
           ? deviceVoices.find((v) => v.voiceURI === chosenUri)
-          : undefined) ??
-        deviceVoices.find((v) => /en-IN|hi-IN/i.test(v.lang)) ??
-        deviceVoices.find((v) => /^en/i.test(v.lang));
+          : undefined;
+      const matched = explicitMatch ?? selectKoreFallbackVoice(deviceVoices);
 
       if (matched) {
         utter.voice = matched;
@@ -263,6 +266,9 @@ export function useExplainerAudio({
         utter.lang = 'en-IN';
       }
       utter.rate = audioPrefs.speed;
+      if (!explicitMatch) {
+        utter.pitch = 1.04;
+      }
 
       utter.onboundary = (ev) => {
         if (typeof ev.charIndex === 'number' && beat.script.length > 0) {
@@ -307,7 +313,7 @@ export function useExplainerAudio({
 
       const aiVoice = chosenVoice.replace(/^ai:/, '');
       const cacheKey = `${chapter.id}:${beat.id}:${explainLang}:${aiVoice}`;
-      const cachedDataUrl = audioCacheRef.current.get(cacheKey);
+      let cachedDataUrl = audioCacheRef.current.get(cacheKey);
 
       const fallbackToDevicePlayback = (status: number, code?: string, rawMsg?: string) => {
         const classified = classifyTtsFailure(status, code, rawMsg);
@@ -316,10 +322,8 @@ export function useExplainerAudio({
         }
         setNotice(classified.userMessage);
         setError(null);
-        setAudioPrefs((prev) =>
-          prev.voiceId === 'device:default' ? prev : { ...prev, voiceId: 'device:default' },
-        );
-        playDeviceSpeech(beat, clampedIdx, autoAdvance, 'device:default');
+        // Preserve the user's built-in ai:Kore preference while transparently using Kore offline fallback
+        playDeviceSpeech(beat, clampedIdx, autoAdvance, chosenVoice);
       };
 
       const playWavDataUrl = (dataUrl: string) => {
@@ -379,7 +383,16 @@ export function useExplainerAudio({
         });
       };
 
+      if (!cachedDataUrl) {
+        const persisted = await getCachedKoreClip(cacheKey);
+        if (persisted) {
+          audioCacheRef.current.set(cacheKey, persisted);
+          cachedDataUrl = persisted;
+        }
+      }
+
       if (cachedDataUrl) {
+        setNotice(null);
         playWavDataUrl(cachedDataUrl);
         return;
       }
@@ -394,7 +407,8 @@ export function useExplainerAudio({
       setLoading(true);
 
       try {
-        const res = await fetch('/api/tts', {
+        const ttsUrl = buildTtsApiUrl(import.meta.env.VITE_API_BASE_URL);
+        const res = await fetch(ttsUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -425,6 +439,8 @@ export function useExplainerAudio({
         const mime = typeof data.mimeType === 'string' ? data.mimeType : 'audio/wav';
         const dataUrl = `data:${mime};base64,${audioBase64}`;
         audioCacheRef.current.set(cacheKey, dataUrl);
+        void saveCachedKoreClip(cacheKey, dataUrl);
+        setNotice(null);
         setLoading(false);
         abortRef.current = null;
         playWavDataUrl(dataUrl);
@@ -459,7 +475,7 @@ export function useExplainerAudio({
       }
       return;
     }
-    if (playing && audioPrefs.voiceId.startsWith('device:') && speechSupported) {
+    if (playing && speechSupported) {
       if (paused) {
         window.speechSynthesis.resume();
         setPaused(false);
@@ -470,7 +486,7 @@ export function useExplainerAudio({
       return;
     }
     playBeat(beatIndex, true);
-  }, [audioPrefs.voiceId, beatIndex, loading, paused, playBeat, playing, speechSupported, stop]);
+  }, [beatIndex, loading, paused, playBeat, playing, speechSupported, stop]);
 
   const seekProgress = useCallback((ratio: number) => {
     const r = Math.max(0, Math.min(1, ratio));
@@ -501,6 +517,7 @@ export function useExplainerAudio({
       stop();
       setError(null);
       setNotice(null);
+      aiCooldownUntilRef.current = 0;
       setAudioPrefs((p) => ({ ...p, voiceId: sanitizeVoiceId(voiceId) }));
     },
     [stop],

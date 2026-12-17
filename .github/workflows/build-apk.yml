@@ -80,8 +80,24 @@ jobs:
           path: cbse-12-humanities-3d.apk
           retention-days: 30
 
+      - name: Publish Direct APK to Latest GitHub Release
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest cbse-12-humanities-3d.apk --clobber
+          else
+            gh release create latest cbse-12-humanities-3d.apk \
+              --target "${{ github.sha }}" \
+              --title "CBSE Class 12 Humanities 3D — Latest APK" \
+              --notes "Direct Android APK download built automatically from latest main." \
+              --latest
+          fi
+
       - name: Attach APK to GitHub Release (on tag push)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: cbse-12-humanities-3d.apk
+
