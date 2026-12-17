@@ -98,3 +98,114 @@ export function estimateSpeechDurationSec(wordCount: number, speed: number): num
   const safeSpeed = Math.max(0.5, Math.min(2.5, speed || 1));
   return Math.max(4, wordCount / 2.35 / safeSpeed);
 }
+
+export interface TtsFailureClassification {
+  fallbackToDevice: boolean;
+  rateLimited: boolean;
+  userMessage: string;
+}
+
+export function isRateLimitErrorLike(status: number, code?: string, message?: string): boolean {
+  if (status === 429) return true;
+  const combined = `${code ?? ''} ${message ?? ''}`;
+  return /rate[_\s-]?limit|too[_\s-]?many[_\s-]?requests|resource[_\s-]?exhausted|quota|\b429\b/i.test(
+    combined,
+  );
+}
+
+export function classifyTtsFailure(
+  status: number,
+  code?: string,
+  message?: string,
+): TtsFailureClassification {
+  const rateLimited = isRateLimitErrorLike(status, code, message);
+  if (rateLimited) {
+    return {
+      fallbackToDevice: true,
+      rateLimited: true,
+      userMessage: 'AI Voice daily limit reached — switched smoothly to Device Voice.',
+    };
+  }
+  if (status === 503 || code === 'NO_API_KEY') {
+    return {
+      fallbackToDevice: true,
+      rateLimited: false,
+      userMessage: 'Studio AI Voice is not configured — playing with Device Voice.',
+    };
+  }
+  if (status === 404 || status === 0) {
+    return {
+      fallbackToDevice: true,
+      rateLimited: false,
+      userMessage: 'Offline / standalone mode — playing with Device Voice.',
+    };
+  }
+  return {
+    fallbackToDevice: true,
+    rateLimited: false,
+    userMessage: 'AI Voice temporarily unavailable — playing with Device Voice.',
+  };
+}
+
+export function sanitizeVoiceId(raw: unknown): string {
+  if (typeof raw !== 'string') return 'device:default';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('ai:') || trimmed.startsWith('device:')) {
+    return trimmed;
+  }
+  return 'device:default';
+}
+
+export interface GeminiServerErrorClassification {
+  httpStatus: number;
+  code: string;
+  message: string;
+  isRateLimit: boolean;
+  fallbackToDevice: boolean;
+}
+
+export function classifyGeminiServerError(err: unknown): GeminiServerErrorClassification {
+  const rec = (typeof err === 'object' && err !== null ? err : {}) as Record<string, unknown>;
+  const rawStatus = typeof rec.status === 'number' ? rec.status : 0;
+  const name = typeof rec.name === 'string' ? rec.name : '';
+  const codeField = typeof rec.code === 'string' ? rec.code : '';
+  const bodyField = typeof rec.body === 'string' ? rec.body : '';
+  const msgField = err instanceof Error ? err.message : typeof rec.message === 'string' ? rec.message : '';
+  const combined = `${name} ${codeField} ${bodyField} ${msgField}`;
+
+  if (
+    rawStatus === 429 ||
+    /rate[_\s-]?limit|too[_\s-]?many[_\s-]?requests|resource[_\s-]?exhausted|quota|\b429\b/i.test(combined)
+  ) {
+    return {
+      httpStatus: 429,
+      code: 'RATE_LIMIT',
+      message: 'Studio AI voice daily quota reached. Automatically switched to Device Voice.',
+      isRateLimit: true,
+      fallbackToDevice: true,
+    };
+  }
+
+  if (
+    rawStatus === 401 ||
+    rawStatus === 403 ||
+    /API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED/i.test(combined)
+  ) {
+    return {
+      httpStatus: 403,
+      code: 'AUTH_ERROR',
+      message: 'Gemini API key is invalid or lacks permission. Switched to Device Voice.',
+      isRateLimit: false,
+      fallbackToDevice: true,
+    };
+  }
+
+  return {
+    httpStatus: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502,
+    code: 'TTS_UNAVAILABLE',
+    message: msgField || 'AI audio service is temporarily unavailable. Switched to Device Voice.',
+    isRateLimit: false,
+    fallbackToDevice: true,
+  };
+}
+

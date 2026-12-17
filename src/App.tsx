@@ -535,6 +535,7 @@ export default function App() {
               speed={audio.audioPrefs.speed}
               loading={audio.loading}
               error={audio.error}
+              notice={audio.notice}
               progress={audio.progress}
               currentTimeSec={audio.currentTimeSec}
               durationSec={audio.durationSec}
@@ -714,6 +715,7 @@ export default function App() {
             audioPlaying={audio.playing}
             audioLoading={audio.loading}
             audioError={audio.error}
+            audioNotice={audio.notice}
             audioPrefs={audio.audioPrefs}
             deviceVoices={audio.deviceVoices}
             speechSupported={audio.speechSupported}

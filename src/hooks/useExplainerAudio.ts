@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SubjectChapter } from '../types/cbse';
 import {
   buildChapterVideoBeats,
+  classifyTtsFailure,
   computeWordIndexFromProgress,
   estimateSpeechDurationSec,
   ExplainLang,
+  sanitizeVoiceId,
   VideoBeat,
 } from '../utils/explainerLogic';
 
@@ -32,7 +34,7 @@ function loadAudioPrefs(): AudioPrefs {
     if (!raw) return { voiceId: 'device:default', speed: 1 };
     const parsed = JSON.parse(raw);
     return {
-      voiceId: typeof parsed?.voiceId === 'string' ? parsed.voiceId : 'device:default',
+      voiceId: sanitizeVoiceId(parsed?.voiceId),
       speed:
         typeof parsed?.speed === 'number' && SPEED_OPTIONS.includes(parsed.speed)
           ? parsed.speed
@@ -64,12 +66,15 @@ export function useExplainerAudio({
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [progress, setProgress] = useState(0); // 0 to 1
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
 
   const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() => loadAudioPrefs());
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const [deviceVoices, setDeviceVoices] = useState<SpeechSynthesisVoice[]>([]);
   const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
@@ -77,7 +82,11 @@ export function useExplainerAudio({
   const abortRef = useRef<AbortController | null>(null);
   const rafRef = useRef<number>(0);
   const deviceTimerRef = useRef<number>(0);
+  const deviceStartOffsetSecRef = useRef<number>(0);
+  const deviceElapsedStartTsRef = useRef<number>(0);
+  const deviceDurationRef = useRef<number>(0);
   const audioCacheRef = useRef<Map<string, string>>(new Map());
+  const aiCooldownUntilRef = useRef<number>(0);
   const playBeatRef = useRef<(idx: number, autoAdvance: boolean, voiceOverride?: string) => void>(() => {});
   const autoAdvanceRef = useRef<boolean>(true);
   const onSceneFocusRef = useRef(onSceneFocus);
@@ -159,6 +168,7 @@ export function useExplainerAudio({
     stop();
     setBeatIndex(0);
     setError(null);
+    setNotice(null);
   }, [chapter.id, explainLang, stop]);
 
   useEffect(() => {
@@ -174,18 +184,68 @@ export function useExplainerAudio({
   }, [audioPrefs.speed]);
 
   const playDeviceSpeech = useCallback(
-    (beat: VideoBeat, idx: number, autoAdvance: boolean, voiceId: string) => {
-      if (!speechSupported) {
-        setError('Browser speech synthesis is unavailable on this device.');
-        return;
-      }
-      window.speechSynthesis.cancel();
+    (beat: VideoBeat, idx: number, _autoAdvance: boolean, voiceId: string) => {
       stopTimers();
 
       const estDuration = estimateSpeechDurationSec(beat.words.length, audioPrefs.speed);
+      deviceDurationRef.current = estDuration;
+      deviceStartOffsetSecRef.current = 0;
+      deviceElapsedStartTsRef.current = performance.now();
       setDurationSec(estDuration);
       setCurrentTimeSec(0);
       setProgress(0);
+
+      let lastBoundaryRatio = 0;
+      let settled = false;
+
+      const finishBeat = () => {
+        if (settled) return;
+        settled = true;
+        stopTimers();
+        setProgress(1);
+        setCurrentTimeSec(estDuration);
+        if (autoAdvanceRef.current && idx + 1 < beats.length) {
+          playBeatRef.current(idx + 1, true, voiceId);
+        } else {
+          setPlaying(false);
+          setPaused(false);
+        }
+      };
+
+      deviceTimerRef.current = window.setInterval(() => {
+        const elapsedSec =
+          deviceStartOffsetSecRef.current +
+          (performance.now() - deviceElapsedStartTsRef.current) / 1000;
+        const timerRatio = Math.min(1, elapsedSec / estDuration);
+        setProgress((prev) => Math.max(prev, Math.max(lastBoundaryRatio, Math.min(0.99, timerRatio))));
+        setCurrentTimeSec(Math.min(estDuration, elapsedSec));
+        if ((mutedRef.current || !speechSupported) && timerRatio >= 1) {
+          finishBeat();
+        } else if (elapsedSec >= estDuration + 2.2) {
+          // Finish cleanly if browser speechSynthesis never fires onend (e.g., silent/headless/WebView TTS)
+          if (speechSupported) {
+            try {
+              window.speechSynthesis.cancel();
+            } catch {
+              // Ignore synthesis cancel errors
+            }
+          }
+          finishBeat();
+        }
+      }, 90);
+
+      setPlaying(true);
+      setPaused(false);
+
+      if (!speechSupported || mutedRef.current) {
+        return;
+      }
+
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel errors
+      }
 
       const utter = new SpeechSynthesisUtterance(beat.script);
       const chosenUri = voiceId.startsWith('device:') ? voiceId.slice('device:'.length) : '';
@@ -204,24 +264,6 @@ export function useExplainerAudio({
       }
       utter.rate = audioPrefs.speed;
 
-      let lastBoundaryRatio = 0;
-      let settled = false;
-      const startTs = performance.now();
-
-      const finishBeat = () => {
-        if (settled) return;
-        settled = true;
-        stopTimers();
-        setProgress(1);
-        setCurrentTimeSec(estDuration);
-        if (autoAdvanceRef.current && idx + 1 < beats.length) {
-          playBeatRef.current(idx + 1, true, voiceId);
-        } else {
-          setPlaying(false);
-          setPaused(false);
-        }
-      };
-
       utter.onboundary = (ev) => {
         if (typeof ev.charIndex === 'number' && beat.script.length > 0) {
           lastBoundaryRatio = Math.min(0.99, Math.max(0, ev.charIndex / beat.script.length));
@@ -230,43 +272,18 @@ export function useExplainerAudio({
         }
       };
 
-      deviceTimerRef.current = window.setInterval(() => {
-        const elapsedSec = (performance.now() - startTs) / 1000;
-        const timerRatio = Math.min(1, elapsedSec / estDuration);
-        setProgress((prev) => Math.max(prev, Math.max(lastBoundaryRatio, Math.min(0.99, timerRatio))));
-        setCurrentTimeSec(Math.min(estDuration, elapsedSec));
-        if (muted && timerRatio >= 1) {
-          finishBeat();
-        } else if (elapsedSec >= estDuration + 2.5) {
-          // Fallback if browser speechSynthesis never fires onend (e.g., silent Linux/headless TTS)
-          window.speechSynthesis.cancel();
-          finishBeat();
-        }
-      }, 90);
-
       utter.onend = finishBeat;
 
-      utter.onerror = () => {
-        if (settled) return;
-        // Let fallback timer finish captions smoothly rather than snapping abruptly if voices are silent
-        if (!muted) {
-          stopTimers();
-          setPlaying(false);
-          setPaused(false);
-        }
-      };
+      // Keep the caption timer running seamlessly if the device/browser has no local TTS voices
+      utter.onerror = () => {};
 
-      setPlaying(true);
-      setPaused(false);
-      if (!muted) {
-        try {
-          window.speechSynthesis.speak(utter);
-        } catch {
-          // Fallback timer continues running smoothly
-        }
+      try {
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Visual caption & camera progression timer keeps running smoothly
       }
     },
-    [audioPrefs.speed, beats.length, deviceVoices, muted, speechSupported, stopTimers],
+    [audioPrefs.speed, beats.length, deviceVoices, speechSupported, stopTimers],
   );
 
   const playBeat = useCallback(
@@ -292,10 +309,23 @@ export function useExplainerAudio({
       const cacheKey = `${chapter.id}:${beat.id}:${explainLang}:${aiVoice}`;
       const cachedDataUrl = audioCacheRef.current.get(cacheKey);
 
+      const fallbackToDevicePlayback = (status: number, code?: string, rawMsg?: string) => {
+        const classified = classifyTtsFailure(status, code, rawMsg);
+        if (classified.rateLimited) {
+          aiCooldownUntilRef.current = Date.now() + 5 * 60 * 1000;
+        }
+        setNotice(classified.userMessage);
+        setError(null);
+        setAudioPrefs((prev) =>
+          prev.voiceId === 'device:default' ? prev : { ...prev, voiceId: 'device:default' },
+        );
+        playDeviceSpeech(beat, clampedIdx, autoAdvance, 'device:default');
+      };
+
       const playWavDataUrl = (dataUrl: string) => {
         const audio = new Audio(dataUrl);
         audio.playbackRate = audioPrefs.speed;
-        audio.muted = muted;
+        audio.muted = mutedRef.current;
 
         const syncLoop = () => {
           if (!audioElRef.current) return;
@@ -337,23 +367,25 @@ export function useExplainerAudio({
         audio.onerror = () => {
           stopTimers();
           audioElRef.current = null;
-          setPlaying(false);
-          setPaused(false);
-          setError('Failed to play generated audio clip.');
+          fallbackToDevicePlayback(500, 'AUDIO_DECODE', 'Audio playback failed');
         };
 
         audioElRef.current = audio;
         setPlaying(true);
         setPaused(false);
         audio.play().catch(() => {
-          setPlaying(false);
-          setPaused(false);
-          setError('Audio playback was blocked by browser autoplay rules.');
+          audioElRef.current = null;
+          fallbackToDevicePlayback(0, 'AUTOPLAY_BLOCKED', 'Audio playback blocked');
         });
       };
 
       if (cachedDataUrl) {
         playWavDataUrl(cachedDataUrl);
+        return;
+      }
+
+      if (aiCooldownUntilRef.current > Date.now()) {
+        fallbackToDevicePlayback(429, 'RATE_LIMIT', 'Studio AI voice daily quota reached.');
         return;
       }
 
@@ -373,13 +405,25 @@ export function useExplainerAudio({
           signal: controller.signal,
         });
 
-        const data = await res.json();
-        if (!res.ok || !data?.audioBase64) {
-          throw new Error(data?.error || 'Could not generate Studio AI voice.');
+        let data: Record<string, unknown> = {};
+        try {
+          data = (await res.json()) as Record<string, unknown>;
+        } catch {
+          data = {};
         }
 
-        const mime = data.mimeType || 'audio/wav';
-        const dataUrl = `data:${mime};base64,${data.audioBase64}`;
+        const audioBase64 = typeof data.audioBase64 === 'string' ? data.audioBase64 : '';
+        if (!res.ok || !audioBase64) {
+          setLoading(false);
+          abortRef.current = null;
+          const code = typeof data.code === 'string' ? data.code : undefined;
+          const msg = typeof data.error === 'string' ? data.error : 'Could not generate Studio AI voice.';
+          fallbackToDevicePlayback(res.status, code, msg);
+          return;
+        }
+
+        const mime = typeof data.mimeType === 'string' ? data.mimeType : 'audio/wav';
+        const dataUrl = `data:${mime};base64,${audioBase64}`;
         audioCacheRef.current.set(cacheKey, dataUrl);
         setLoading(false);
         abortRef.current = null;
@@ -388,7 +432,11 @@ export function useExplainerAudio({
         if ((err as Error)?.name === 'AbortError') return;
         setLoading(false);
         abortRef.current = null;
-        setError(err instanceof Error ? err.message : 'Unable to generate AI voice.');
+        fallbackToDevicePlayback(
+          0,
+          'NETWORK_ERROR',
+          err instanceof Error ? err.message : 'Unable to reach AI voice service.',
+        );
       }
     },
     [audioPrefs.speed, audioPrefs.voiceId, beats, chapter.id, explainLang, playDeviceSpeech, stop, stopTimers],
@@ -431,6 +479,14 @@ export function useExplainerAudio({
       audio.currentTime = r * audio.duration;
       setCurrentTimeSec(audio.currentTime);
       setProgress(r);
+      return;
+    }
+    if (deviceDurationRef.current > 0) {
+      const nextSec = r * deviceDurationRef.current;
+      deviceStartOffsetSecRef.current = nextSec;
+      deviceElapsedStartTsRef.current = performance.now();
+      setCurrentTimeSec(nextSec);
+      setProgress(r);
     }
   }, []);
 
@@ -444,7 +500,8 @@ export function useExplainerAudio({
     (voiceId: string) => {
       stop();
       setError(null);
-      setAudioPrefs((p) => ({ ...p, voiceId }));
+      setNotice(null);
+      setAudioPrefs((p) => ({ ...p, voiceId: sanitizeVoiceId(voiceId) }));
     },
     [stop],
   );
@@ -480,6 +537,7 @@ export function useExplainerAudio({
     muted,
     loading,
     error,
+    notice,
     progress,
     currentTimeSec,
     durationSec,
@@ -494,6 +552,9 @@ export function useExplainerAudio({
     stop,
     changeVoiceId,
     changeSpeed,
-    clearError: () => setError(null),
+    clearError: () => {
+      setError(null);
+      setNotice(null);
+    },
   };
 }

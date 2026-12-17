@@ -34,6 +34,7 @@ interface TopperAnswerPanelProps {
   audioPlaying: boolean;
   audioLoading: boolean;
   audioError: string | null;
+  audioNotice?: string | null;
   audioPrefs: AudioPrefs;
   deviceVoices: SpeechSynthesisVoice[];
   speechSupported: boolean;
@@ -74,6 +75,7 @@ export default function TopperAnswerPanel({
   audioPlaying,
   audioLoading,
   audioError,
+  audioNotice,
   audioPrefs,
   deviceVoices,
   speechSupported,
@@ -248,6 +250,12 @@ export default function TopperAnswerPanel({
             })}
           </div>
         </div>
+
+        {audioNotice && !audioError && (
+          <div className="mt-2.5 px-2.5 py-1.5 rounded-lg border border-amber-400/25 bg-amber-500/10 text-[11px] text-amber-100 leading-snug">
+            {audioNotice}
+          </div>
+        )}
 
         {audioError && (
           <div className="mt-2.5 p-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 text-[11px] text-rose-100 flex items-center justify-between gap-2">

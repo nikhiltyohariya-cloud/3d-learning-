@@ -3,8 +3,12 @@ import test from 'node:test';
 import { ALL_SUBJECT_CHAPTERS, SUBJECT_CHAPTERS_MAP } from '../data/allSubjectsData';
 import {
   buildChapterVideoBeats,
+  classifyGeminiServerError,
+  classifyTtsFailure,
   computeWordIndexFromProgress,
   estimateSpeechDurationSec,
+  isRateLimitErrorLike,
+  sanitizeVoiceId,
 } from './explainerLogic';
 
 test('all 61 chapters across 4 CBSE Class 12 Humanities subjects are present', () => {
@@ -41,3 +45,54 @@ test('word index and duration estimation handle bounds and speed multipliers', (
   assert.ok(d1 > dFast);
   assert.ok(estimateSpeechDurationSec(3, 1) >= 4);
 });
+
+test('TTS 429 rate-limit and offline errors cleanly classify for Device Voice fallback', () => {
+  assert.equal(
+    isRateLimitErrorLike(429, undefined, undefined),
+    true,
+  );
+  assert.equal(
+    isRateLimitErrorLike(
+      500,
+      'too_many_requests',
+      'RateLimitError: 429 Rate limit exceeded for model gemini-3.8-flash-lite-tts',
+    ),
+    true,
+  );
+  assert.equal(isRateLimitErrorLike(502, 'BAD_GATEWAY', 'Empty output'), false);
+
+  const quota = classifyTtsFailure(429, 'RATE_LIMIT', 'Rate limit exceeded');
+  assert.equal(quota.fallbackToDevice, true);
+  assert.equal(quota.rateLimited, true);
+  assert.match(quota.userMessage, /Device Voice/i);
+
+  const offline = classifyTtsFailure(0, undefined, 'Failed to fetch');
+  assert.equal(offline.fallbackToDevice, true);
+  assert.equal(offline.rateLimited, false);
+
+  assert.equal(sanitizeVoiceId('ai:Kore'), 'ai:Kore');
+  assert.equal(sanitizeVoiceId('device:en-IN'), 'device:en-IN');
+  assert.equal(sanitizeVoiceId('invalid'), 'device:default');
+  assert.equal(sanitizeVoiceId(null), 'device:default');
+});
+
+test('server-side Gemini error classifier returns HTTP 429 on RateLimitError instead of 500', () => {
+  const rateErr = Object.assign(
+    new Error('429 Rate limit exceeded for model gemini-3.8-flash-lite-tts'),
+    {
+      name: 'RateLimitError',
+      body: '{"error":{"message":"Rate limit exceeded","code":"too_many_requests"}}',
+    },
+  );
+  const res = classifyGeminiServerError(rateErr);
+  assert.equal(res.httpStatus, 429);
+  assert.equal(res.code, 'RATE_LIMIT');
+  assert.equal(res.isRateLimit, true);
+  assert.equal(res.fallbackToDevice, true);
+
+  const authErr = Object.assign(new Error('API_KEY_INVALID'), { status: 403 });
+  const authRes = classifyGeminiServerError(authErr);
+  assert.equal(authRes.httpStatus, 403);
+  assert.equal(authRes.code, 'AUTH_ERROR');
+});
+

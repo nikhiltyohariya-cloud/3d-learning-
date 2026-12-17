@@ -28,6 +28,7 @@ interface VideoExplainerOverlayProps {
   speed: number;
   loading: boolean;
   error: string | null;
+  notice?: string | null;
   progress: number;
   currentTimeSec: number;
   durationSec: number;
@@ -68,6 +69,7 @@ export default function VideoExplainerOverlay({
   speed,
   loading,
   error,
+  notice,
   progress,
   currentTimeSec,
   durationSec,
@@ -220,8 +222,13 @@ export default function VideoExplainerOverlay({
         </div>
       </div>
 
-      {/* Moving Teleprompter / Karaoke Subtitle Window Inside 3D View */}
+      {/* Moving Teleprompter / Karaoke Subtitle Window */}
       <div className="px-4 py-2.5 bg-[#090d16]">
+        {notice && !error && (
+          <div className="mb-1.5 px-2.5 py-1 rounded-md border border-amber-400/25 bg-amber-500/10 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+            <span>{notice}</span>
+          </div>
+        )}
         {error ? (
           <div className="py-1.5 flex items-center justify-between gap-2 text-xs text-rose-200">
             <span>{error}</span>

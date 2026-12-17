@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { classifyGeminiServerError } from './src/utils/explainerLogic';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +24,31 @@ const audioAi = new GoogleGenAI({
 });
 
 const ALLOWED_TTS_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
+
+interface CachedTtsAudio {
+  audioBase64: string;
+  mimeType: string;
+  voice: string;
+}
+const MAX_TTS_CACHE_SIZE = 60;
+const ttsAudioCache = new Map<string, CachedTtsAudio>();
+let ttsRateLimitedUntil = 0;
+
+function getCachedTtsAudio(key: string): CachedTtsAudio | undefined {
+  const hit = ttsAudioCache.get(key);
+  if (!hit) return undefined;
+  ttsAudioCache.delete(key);
+  ttsAudioCache.set(key, hit);
+  return hit;
+}
+
+function setCachedTtsAudio(key: string, entry: CachedTtsAudio) {
+  if (ttsAudioCache.size >= MAX_TTS_CACHE_SIZE) {
+    const oldestKey = ttsAudioCache.keys().next().value;
+    if (oldestKey) ttsAudioCache.delete(oldestKey);
+  }
+  ttsAudioCache.set(key, entry);
+}
 
 const CHAPTER_SCHEMA = {
   type: 'object',
@@ -225,10 +251,29 @@ async function createApp() {
       return;
     }
 
+    const clippedText = text.slice(0, 2600);
+    const cacheKey = `${voice}:${langMode}:${clippedText}`;
+    const cached = getCachedTtsAudio(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
         error:
           'GEMINI_API_KEY is not configured. Open Settings > Secrets to attach your API key, or switch Audio Source to Device Voice.',
+        code: 'NO_API_KEY',
+        fallbackToDevice: true,
+      });
+      return;
+    }
+
+    if (ttsRateLimitedUntil > Date.now()) {
+      res.status(429).json({
+        error: 'Studio AI voice daily quota reached. Automatically switched to Device Voice.',
+        code: 'RATE_LIMIT',
+        fallbackToDevice: true,
       });
       return;
     }
@@ -244,7 +289,7 @@ async function createApp() {
         input: [
           {
             type: 'text',
-            text: text.slice(0, 2600),
+            text: clippedText,
             annotations: [
               {
                 type: 'speech_metadata',
@@ -262,19 +307,34 @@ async function createApp() {
 
       const audio = interaction.output_audio;
       if (!audio?.data) {
-        res.status(502).json({ error: 'Audio model returned no audio data. Please try again.' });
+        res.status(502).json({
+          error: 'Audio model returned no audio data. Switched to Device Voice.',
+          code: 'TTS_EMPTY',
+          fallbackToDevice: true,
+        });
         return;
       }
 
-      res.json({
+      const payload: CachedTtsAudio = {
         audioBase64: audio.data,
         mimeType: audio.mime_type || 'audio/wav',
         voice,
-      });
+      };
+      setCachedTtsAudio(cacheKey, payload);
+      res.json(payload);
     } catch (err: unknown) {
-      console.error('Gemini TTS error:', err);
-      const message = err instanceof Error ? err.message : 'Failed to generate TTS audio.';
-      res.status(500).json({ error: message });
+      const classified = classifyGeminiServerError(err);
+      if (classified.isRateLimit) {
+        ttsRateLimitedUntil = Date.now() + 5 * 60 * 1000;
+        console.warn('Gemini TTS quota/rate limit reached; serving Device Voice fallback signal during 5m cooldown.');
+      } else {
+        console.warn(`Gemini TTS failed (${classified.httpStatus} ${classified.code}): ${classified.message}`);
+      }
+      res.status(classified.httpStatus).json({
+        error: classified.message,
+        code: classified.code,
+        fallbackToDevice: classified.fallbackToDevice,
+      });
     }
   });
 
@@ -443,9 +503,9 @@ Design rules:
 
       res.json({ chapter });
     } catch (err: unknown) {
-      console.error('Gemini explain-chapter error:', err);
-      const message = err instanceof Error ? err.message : 'Failed to synthesize 3D chapter.';
-      res.status(500).json({ error: message });
+      const classified = classifyGeminiServerError(err);
+      console.warn(`Gemini explain-chapter error (${classified.httpStatus}):`, classified.message);
+      res.status(classified.httpStatus).json({ error: classified.message, code: classified.code });
     }
   });
 
