@@ -1,0 +1,8 @@
+{
+  "appId": "com.cbse12.humanities3d",
+  "appName": "CBSE 12 Humanities 3D",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#090d16"
+  }
+}
